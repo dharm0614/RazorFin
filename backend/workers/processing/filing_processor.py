@@ -690,6 +690,9 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
         )
 
         if result.success:
+            from backend.app.rag.cache import invalidate_cache
+
+            await invalidate_cache(ticker)
             async with AsyncSessionLocal() as session:
                 await session.execute(
                     update(Filing)
