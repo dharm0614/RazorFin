@@ -41,6 +41,18 @@ def validate_database_url() -> str:
     return database_url
 
 
+async def ensure_schema_updates() -> None:
+    """Apply additive schema changes for columns added after initial deploy."""
+    from backend.app.database import engine
+
+    statements = [
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS expected_earnings_date TIMESTAMPTZ",
+    ]
+    async with engine.begin() as conn:
+        for stmt in statements:
+            await conn.execute(text(stmt))
+
+
 async def create_tables() -> list[str]:
     """Create every table defined in models.py and return table names."""
     # Import engine after env validation; register all models on Base.metadata
@@ -94,6 +106,8 @@ async def run_init() -> None:
 
     print("Creating tables...")
     created = await create_tables()
+    await ensure_schema_updates()
+    print("✓ Schema updates applied")
 
     print()
     print("✓ Database initialization complete\n")

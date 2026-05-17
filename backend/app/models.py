@@ -168,6 +168,9 @@ class Company(Base):
     exchange: Mapped[Optional[str]] = mapped_column(String(50))
     cik_number: Mapped[Optional[str]] = mapped_column(String(20))
     last_filing_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    expected_earnings_date: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True)
+    )
     build_status: Mapped[str] = mapped_column(String(50), default="ready", nullable=False)
 
 

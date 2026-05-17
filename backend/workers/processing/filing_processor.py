@@ -691,6 +691,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
 
         if result.success:
             from backend.app.rag.cache import invalidate_cache
+            from backend.workers.alerts.engine import process_new_filing_alert
 
             await invalidate_cache(ticker)
             async with AsyncSessionLocal() as session:
@@ -706,6 +707,15 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                         .values(last_filing_date=filing.filed_at)
                     )
                 await session.commit()
+
+            try:
+                await process_new_filing_alert(ticker, filing_id)
+            except Exception as alert_exc:
+                logger.exception(
+                    "Alert engine failed for filing %s (filing still complete): %s",
+                    filing_id,
+                    alert_exc,
+                )
         else:
             result.error = result.error or (
                 f"Only {result.vectors_stored}/{result.chunks_created} vectors stored"
