@@ -1,0 +1,115 @@
+"""Create all RazorFin PostgreSQL tables (run once for initial setup)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import inspect, text
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_ENV_PATH = _PROJECT_ROOT / ".env"
+
+
+def validate_database_url() -> str:
+    """
+    Ensure DATABASE_URL uses Railway's public proxy (local dev), not the internal host.
+    """
+    load_dotenv(_ENV_PATH, override=True)
+    database_url = os.getenv("DATABASE_URL", "").strip()
+
+    if not database_url:
+        print("✗ DATABASE_URL is missing from .env")
+        sys.exit(1)
+
+    if "railway.internal" in database_url:
+        print("✗ DATABASE_URL uses the internal Railway host (postgres.railway.internal).")
+        print("  Local machines cannot reach that host.")
+        print()
+        print("  Fix: In Railway → your Postgres service → Connect → Public Network")
+        print("  Copy the URL that contains proxy.rlwy.net and set it as DATABASE_URL in .env")
+        sys.exit(1)
+
+    if "proxy.rlwy.net" not in database_url:
+        print("✗ DATABASE_URL must use Railway's public proxy (hostname contains proxy.rlwy.net).")
+        print("  Get it from Railway → Postgres → Connect → Public Network")
+        sys.exit(1)
+
+    return database_url
+
+
+async def create_tables() -> list[str]:
+    """Create every table defined in models.py and return table names."""
+    # Import engine after env validation; register all models on Base.metadata
+    from backend.app.database import engine
+    from backend.app.models import (  # noqa: F401
+        Alert,
+        Base,
+        Chunk,
+        Company,
+        Credit,
+        DeviceToken,
+        Filing,
+        HealthScore,
+        Holding,
+        Portfolio,
+        Referral,
+        Subscription,
+        User,
+    )
+
+    table_names = sorted(Base.metadata.tables.keys())
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        # Confirm tables exist in the database
+        existing = await conn.run_sync(
+            lambda sync_conn: inspect(sync_conn).get_table_names()
+        )
+
+    created = [name for name in table_names if name in existing]
+    return created
+
+
+async def run_init() -> None:
+    database_url = validate_database_url()
+    # Mask password in log output
+    safe_url = database_url.split("@")[-1] if "@" in database_url else database_url
+    print(f"Connecting via public proxy: ...@{safe_url}")
+    print()
+
+    try:
+        from backend.app.database import engine
+
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        print("✓ Database connection successful\n")
+    except Exception as exc:
+        print(f"✗ Database connection failed: {exc}")
+        await engine.dispose()
+        sys.exit(1)
+
+    print("Creating tables...")
+    created = await create_tables()
+
+    print()
+    print("✓ Database initialization complete\n")
+    for name in created:
+        print(f"  ✓ {name}")
+    print(f"\n{len(created)} table(s) ready.")
+
+    from backend.app.database import engine
+
+    await engine.dispose()
+
+
+def main() -> None:
+    """Entry point: python -m backend.app.init_db"""
+    asyncio.run(run_init())
+
+
+if __name__ == "__main__":
+    main()
