@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Stripe
     stripe_secret_key: str = Field(alias="STRIPE_SECRET_KEY")
     stripe_publishable_key: str = Field(alias="STRIPE_PUBLISHABLE_KEY")
+    stripe_gold_product_id: str | None = Field(default=None, alias="STRIPE_GOLD_PRODUCT_ID")
+    stripe_platinum_product_id: str | None = Field(
+        default=None, alias="STRIPE_PLATINUM_PRODUCT_ID"
+    )
     stripe_gold_price_id: str = Field(alias="STRIPE_GOLD_PRICE_ID")
     stripe_platinum_price_id: str = Field(alias="STRIPE_PLATINUM_PRICE_ID")
     stripe_webhook_secret: str = Field(alias="STRIPE_WEBHOOK_SECRET")
@@ -51,7 +55,28 @@ class Settings(BaseSettings):
     # Plaid (optional until configured)
     plaid_client_id: str | None = Field(default=None, alias="PLAID_CLIENT_ID")
     plaid_secret_sandbox: str | None = Field(default=None, alias="PLAID_SECRET_SANDBOX")
-    plaid_env: str | None = Field(default=None, alias="PLAID_ENV")
+    plaid_env: str | None = Field(default="sandbox", alias="PLAID_ENV")
+    plaid_sandbox_username: str | None = Field(
+        default="user_good", alias="PLAID_SANDBOX_USERNAME"
+    )
+    plaid_sandbox_password: str | None = Field(
+        default="pass_good", alias="PLAID_SANDBOX_PASSWORD"
+    )
+    plaid_secret_production: str | None = Field(
+        default=None, alias="PLAID_SECRET_PRODUCTION"
+    )
+
+    # Auth
+    jwt_secret: str = Field(alias="JWT_SECRET")
+    internal_api_key: str | None = Field(default=None, alias="INTERNAL_API_KEY")
+
+    @property
+    def plaid_secret(self) -> str | None:
+        """Sandbox or production Plaid secret based on PLAID_ENV."""
+        env = (self.plaid_env or "sandbox").lower()
+        if env == "production":
+            return self.plaid_secret_production
+        return self.plaid_secret_sandbox
 
 
 @lru_cache

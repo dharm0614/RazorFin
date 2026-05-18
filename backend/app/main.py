@@ -1,0 +1,50 @@
+"""RazorFin FastAPI application."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.app.api import auth_routes, credits_routes, plaid_routes, subscription_routes
+from backend.app.redis_client import close_redis
+
+API_VERSION = "1.0.0"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    await close_redis()
+
+
+app = FastAPI(
+    title="RazorFin API",
+    version=API_VERSION,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_routes.router, prefix="/auth")
+app.include_router(subscription_routes.router, prefix="/subscriptions")
+app.include_router(subscription_routes.webhook_router, prefix="/webhooks")
+app.include_router(plaid_routes.router, prefix="/plaid")
+app.include_router(credits_routes.router, prefix="/credits")
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "version": API_VERSION,
+    }

@@ -78,6 +78,11 @@ pydantic-settings==2.14.1
 pydantic_core==2.46.4
 Pygments==2.20.0
 PyJWT==2.12.1
+bcrypt==5.0.0
+email-validator==2.3.0
+plaid-python==39.2.0
+python-jose==3.5.0
+cryptography==46.0.5
 python-dotenv==1.2.2
 PyYAML==6.0.3
 redis==5.3.1
