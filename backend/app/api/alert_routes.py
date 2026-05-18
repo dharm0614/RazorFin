@@ -1,0 +1,227 @@
+"""Alert listing and detail API routes."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.auth import get_current_user
+from backend.app.bigquery_client import log_alert_interaction
+from backend.app.database import get_db
+from backend.app.models import Alert, Chunk, Company, Filing, User
+from backend.app.rag.receipts import build_receipts
+
+router = APIRouter(tags=["alerts"])
+
+
+class AlertListItem(BaseModel):
+    id: UUID
+    ticker: Optional[str]
+    filing_type: Optional[str]
+    alert_type: Optional[str]
+    summary: Optional[str]
+    delivered_at: Optional[datetime]
+    opened_at: Optional[datetime]
+    is_read: bool
+
+
+class AlertListResponse(BaseModel):
+    items: list[AlertListItem]
+    page: int
+    page_size: int
+    total: int
+
+
+class ReceiptItem(BaseModel):
+    chunk_id: str
+    section_name: str
+    page_number: int
+    chunk_raw_text: str
+    sentence_text: str
+    sentence_char_start: int
+    sentence_char_end: int
+
+
+class AlertDetailResponse(BaseModel):
+    id: UUID
+    ticker: Optional[str]
+    filing_type: Optional[str]
+    alert_type: Optional[str]
+    summary: Optional[str]
+    old_text: Optional[str]
+    new_text: Optional[str]
+    delivered_at: Optional[datetime]
+    opened_at: Optional[datetime]
+    receipts: list[ReceiptItem]
+
+
+def _truncate_summary(summary: Optional[str], limit: int = 150) -> Optional[str]:
+    if not summary:
+        return summary
+    if len(summary) <= limit:
+        return summary
+    return summary[: limit - 3] + "..."
+
+
+async def _days_before_earnings(
+    db: AsyncSession, ticker: Optional[str], filing_id: Optional[UUID]
+) -> Optional[int]:
+    if not ticker:
+        return None
+    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    if not company or not company.expected_earnings_date:
+        return None
+
+    now = datetime.now(timezone.utc)
+    earnings = company.expected_earnings_date
+    if earnings.tzinfo is None:
+        earnings = earnings.replace(tzinfo=timezone.utc)
+
+    if filing_id:
+        filing = await db.get(Filing, filing_id)
+        if filing and filing.filed_at:
+            filed = filing.filed_at
+            if filed.tzinfo is None:
+                filed = filed.replace(tzinfo=timezone.utc)
+            return max(0, (earnings - filed).days)
+    return max(0, (earnings - now).days)
+
+
+@router.get("", response_model=AlertListResponse)
+async def list_alerts(
+    page: int = 1,
+    page_size: int = 20,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AlertListResponse:
+    page = max(1, page)
+    page_size = max(1, min(page_size, 100))
+    offset = (page - 1) * page_size
+
+    total = await db.scalar(
+        select(func.count()).select_from(Alert).where(Alert.user_id == user.id)
+    )
+    result = await db.execute(
+        select(Alert)
+        .where(Alert.user_id == user.id)
+        .order_by(desc(Alert.delivered_at).nulls_last(), desc(Alert.id))
+        .offset(offset)
+        .limit(page_size)
+    )
+    alerts = result.scalars().all()
+
+    filing_types: dict[UUID, str] = {}
+    filing_ids = [a.filing_id for a in alerts if a.filing_id]
+    if filing_ids:
+        filings = await db.execute(
+            select(Filing.id, Filing.filing_type).where(Filing.id.in_(filing_ids))
+        )
+        filing_types = {row[0]: row[1] for row in filings.all()}
+
+    items = [
+        AlertListItem(
+            id=a.id,
+            ticker=a.ticker,
+            filing_type=filing_types.get(a.filing_id) if a.filing_id else None,
+            alert_type=a.alert_type,
+            summary=_truncate_summary(a.summary),
+            delivered_at=a.delivered_at,
+            opened_at=a.opened_at,
+            is_read=a.opened_at is not None,
+        )
+        for a in alerts
+    ]
+    return AlertListResponse(
+        items=items,
+        page=page,
+        page_size=page_size,
+        total=int(total or 0),
+    )
+
+
+@router.get("/{alert_id}", response_model=AlertDetailResponse)
+async def get_alert(
+    alert_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AlertDetailResponse:
+    alert = await db.scalar(
+        select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id)
+    )
+    if alert is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+
+    filing_type: Optional[str] = None
+    if alert.filing_id:
+        filing = await db.get(Filing, alert.filing_id)
+        filing_type = filing.filing_type if filing else None
+
+    receipts: list[ReceiptItem] = []
+    chunk_ids: list[UUID] = []
+    if alert.chunk_ids:
+        raw_ids = alert.chunk_ids.get("cited") or alert.chunk_ids.get("chunk_ids") or []
+        if isinstance(alert.chunk_ids, list):
+            raw_ids = alert.chunk_ids
+        for item in raw_ids:
+            try:
+                chunk_ids.append(UUID(str(item)))
+            except ValueError:
+                continue
+
+    if chunk_ids:
+        chunks_result = await db.execute(
+            select(Chunk).where(Chunk.id.in_(chunk_ids))
+        )
+        chunks = list(chunks_result.scalars().all())
+        built = await build_receipts(chunk_ids, chunks, alert.summary or "")
+        receipts = [ReceiptItem(**r) for r in built]
+
+    return AlertDetailResponse(
+        id=alert.id,
+        ticker=alert.ticker,
+        filing_type=filing_type,
+        alert_type=alert.alert_type,
+        summary=alert.summary,
+        old_text=alert.old_text,
+        new_text=alert.new_text,
+        delivered_at=alert.delivered_at,
+        opened_at=alert.opened_at,
+        receipts=receipts,
+    )
+
+
+@router.post("/{alert_id}/open")
+async def open_alert(
+    alert_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    alert = await db.scalar(
+        select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id)
+    )
+    if alert is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+
+    now = datetime.now(timezone.utc)
+    if alert.opened_at is None:
+        alert.opened_at = now
+
+    days_before = await _days_before_earnings(db, alert.ticker, alert.filing_id)
+    await db.commit()
+
+    log_alert_interaction(
+        user_id=user.id,
+        alert_id=alert.id,
+        action="opened",
+        timestamp=now,
+        ticker=alert.ticker,
+        days_before_earnings=days_before,
+    )
+
+    return {"status": "success"}

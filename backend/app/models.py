@@ -172,6 +172,7 @@ class Company(Base):
         DateTime(timezone=True)
     )
     build_status: Mapped[str] = mapped_column(String(50), default="ready", nullable=False)
+    current_health_score: Mapped[Optional[float]] = mapped_column(Float)
 
 
 class Filing(Base):

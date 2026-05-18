@@ -709,6 +709,17 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                 await session.commit()
 
             try:
+                from backend.app.health_scores import calculate_health_score
+
+                await calculate_health_score(ticker, filing_id)
+            except Exception as health_exc:
+                logger.exception(
+                    "Health score failed for filing %s (filing still complete): %s",
+                    filing_id,
+                    health_exc,
+                )
+
+            try:
                 await process_new_filing_alert(ticker, filing_id)
             except Exception as alert_exc:
                 logger.exception(
@@ -743,10 +754,17 @@ async def process_filing(ctx: dict[str, Any], filing_id: str, ticker: str) -> No
     await process_filing_record(UUID(filing_id), ticker)
 
 
+async def on_demand_build(ctx: dict[str, Any], ticker: str) -> None:
+    """arq job: ingest and queue recent filings for a ticker."""
+    from backend.app.on_demand_build import run_on_demand_build
+
+    await run_on_demand_build(ticker)
+
+
 class WorkerSettings:
     """arq worker configuration: arq backend.workers.processing.filing_processor.WorkerSettings"""
 
-    functions = [process_filing]
+    functions = [process_filing, on_demand_build]
     redis_settings = RedisSettings.from_dsn(REDIS_URL)
     queue_name = FILING_PROCESSING_QUEUE
     max_jobs = 2

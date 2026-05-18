@@ -335,13 +335,13 @@ async def cancel_subscription(
     return CancelResponse(status="cancel_at_period_end", cancel_at_period_end=True)
 
 
-@router.post("/apply-referral")
-async def apply_referral(
-    body: ApplyReferralRequest,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+async def apply_referral_for_user(
+    db: AsyncSession,
+    user: User,
+    referral_code: str,
 ) -> dict[str, Any]:
-    referrer = await _lookup_referrer(db, body.referral_code)
+    """Apply a referral code for an authenticated user."""
+    referrer = await _lookup_referrer(db, referral_code)
     if referrer is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -359,11 +359,13 @@ async def apply_referral(
     sub_row = await db.scalar(
         select(Subscription).where(Subscription.user_id == user.id)
     )
+    percent = 0.0
     if not sub_row or not sub_row.stripe_subscription_id:
         await db.commit()
         return {
             "referral_created": True,
             "discount_applied": False,
+            "discount_percentage": percent,
             "message": "Referral recorded; discount applies when subscription is created",
         }
 
@@ -398,6 +400,15 @@ async def apply_referral(
         "discount_applied": percent > 0,
         "discount_percentage": percent,
     }
+
+
+@router.post("/apply-referral")
+async def apply_referral(
+    body: ApplyReferralRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await apply_referral_for_user(db, user, body.referral_code)
 
 
 async def _update_subscription_from_stripe(

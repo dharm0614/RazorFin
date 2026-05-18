@@ -8,7 +8,17 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.api import auth_routes, credits_routes, plaid_routes, subscription_routes
+from backend.app.api import (
+    alert_routes,
+    auth_routes,
+    chat_routes,
+    company_routes,
+    credits_routes,
+    plaid_routes,
+    portfolio_routes,
+    subscription_routes,
+    user_routes,
+)
 from backend.app.redis_client import close_redis
 
 API_VERSION = "1.0.0"
@@ -39,6 +49,11 @@ app.include_router(subscription_routes.router, prefix="/subscriptions")
 app.include_router(subscription_routes.webhook_router, prefix="/webhooks")
 app.include_router(plaid_routes.router, prefix="/plaid")
 app.include_router(credits_routes.router, prefix="/credits")
+app.include_router(alert_routes.router, prefix="/alerts")
+app.include_router(chat_routes.router, prefix="/chat")
+app.include_router(company_routes.router, prefix="/companies")
+app.include_router(portfolio_routes.router, prefix="/portfolio")
+app.include_router(user_routes.router, prefix="/user")
 
 
 @app.get("/health")

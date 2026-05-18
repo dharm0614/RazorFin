@@ -1,0 +1,214 @@
+"""Portfolio and company monitoring API routes."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from backend.app.auth import get_current_user
+from backend.app.database import get_db
+from backend.app.health_scores import get_health_score_color
+from backend.app.models import Alert, Company, Holding, Portfolio, User
+from backend.app.redis_client import FILING_PROCESSING_QUEUE
+from backend.workers.edgar.poller import get_arq_pool
+
+router = APIRouter(tags=["portfolio"])
+
+
+class AddCompanyRequest(BaseModel):
+    ticker: str = Field(min_length=1, max_length=20)
+
+
+class HoldingResponse(BaseModel):
+    ticker: str
+    company_name: Optional[str]
+    quantity: Optional[float]
+    market_value: Optional[float]
+    last_updated: Optional[datetime]
+    health_score: Optional[float]
+    health_score_color: Optional[str]
+    unread_alert_count: int
+    build_status: Optional[str]
+
+
+class AddCompanyResponse(BaseModel):
+    status: str
+    ticker: str
+    estimated_minutes: Optional[int] = None
+
+
+class MonitoredCompanyResponse(BaseModel):
+    ticker: str
+    company_name: Optional[str]
+    build_status: str
+    last_filing_date: Optional[datetime]
+    current_health_score: Optional[float]
+
+
+async def _ensure_portfolio(session: AsyncSession, user_id) -> Portfolio:
+    portfolio = await session.scalar(
+        select(Portfolio).where(Portfolio.user_id == user_id)
+    )
+    if portfolio is None:
+        portfolio = Portfolio(user_id=user_id)
+        session.add(portfolio)
+        await session.flush()
+    return portfolio
+
+
+async def _ensure_holding(
+    session: AsyncSession, portfolio_id, ticker: str
+) -> Holding:
+    holding = await session.scalar(
+        select(Holding).where(
+            Holding.portfolio_id == portfolio_id,
+            Holding.ticker == ticker,
+        )
+    )
+    if holding is None:
+        company = await session.scalar(select(Company).where(Company.ticker == ticker))
+        holding = Holding(
+            portfolio_id=portfolio_id,
+            ticker=ticker,
+            company_name=company.company_name if company else ticker,
+            quantity=0.0,
+            market_value=0.0,
+            last_updated=datetime.now(timezone.utc),
+        )
+        session.add(holding)
+        await session.flush()
+    return holding
+
+
+async def enqueue_on_demand_build(ticker: str) -> None:
+    pool = await get_arq_pool()
+    await pool.enqueue_job(
+        "on_demand_build",
+        ticker.upper(),
+        _queue_name=FILING_PROCESSING_QUEUE,
+    )
+
+
+@router.get("/holdings", response_model=list[HoldingResponse])
+async def get_portfolio_holdings(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[HoldingResponse]:
+    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
+    if not portfolio:
+        return []
+
+    result = await db.execute(
+        select(Holding).where(Holding.portfolio_id == portfolio.id)
+    )
+    holdings = list(result.scalars().all())
+    if not holdings:
+        return []
+
+    tickers = [h.ticker for h in holdings]
+    companies_result = await db.execute(
+        select(Company).where(Company.ticker.in_(tickers))
+    )
+    companies = {c.ticker: c for c in companies_result.scalars().all()}
+
+    unread_result = await db.execute(
+        select(Alert.ticker, func.count())
+        .where(
+            Alert.user_id == user.id,
+            Alert.ticker.in_(tickers),
+            Alert.opened_at.is_(None),
+        )
+        .group_by(Alert.ticker)
+    )
+    unread_map = {row[0]: int(row[1]) for row in unread_result.all()}
+
+    responses: list[HoldingResponse] = []
+    for holding in holdings:
+        company = companies.get(holding.ticker)
+        score = company.current_health_score if company else None
+        responses.append(
+            HoldingResponse(
+                ticker=holding.ticker,
+                company_name=holding.company_name or (company.company_name if company else None),
+                quantity=holding.quantity,
+                market_value=holding.market_value,
+                last_updated=holding.last_updated,
+                health_score=score,
+                health_score_color=get_health_score_color(score) if score is not None else None,
+                unread_alert_count=unread_map.get(holding.ticker, 0),
+                build_status=company.build_status if company else None,
+            )
+        )
+    return responses
+
+
+@router.post("/companies/add", response_model=AddCompanyResponse)
+async def add_company(
+    body: AddCompanyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AddCompanyResponse:
+    ticker = body.ticker.strip().upper()
+    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+
+    if company and company.build_status == "ready":
+        portfolio = await _ensure_portfolio(db, user.id)
+        await _ensure_holding(db, portfolio.id, ticker)
+        await db.commit()
+        return AddCompanyResponse(status="ready", ticker=ticker)
+
+    if company is None:
+        company = Company(
+            ticker=ticker,
+            company_name=ticker,
+            build_status="building",
+        )
+        db.add(company)
+    else:
+        company.build_status = "building"
+
+    await db.commit()
+    await enqueue_on_demand_build(ticker)
+
+    return AddCompanyResponse(
+        status="building",
+        ticker=ticker,
+        estimated_minutes=30,
+    )
+
+
+@router.get("/companies", response_model=list[MonitoredCompanyResponse])
+async def list_monitored_companies(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[MonitoredCompanyResponse]:
+    portfolio = await db.scalar(
+        select(Portfolio)
+        .where(Portfolio.user_id == user.id)
+        .options(selectinload(Portfolio.holdings))
+    )
+    if not portfolio or not portfolio.holdings:
+        return []
+
+    tickers = [h.ticker for h in portfolio.holdings]
+    result = await db.execute(select(Company).where(Company.ticker.in_(tickers)))
+    companies = {c.ticker: c for c in result.scalars().all()}
+
+    return [
+        MonitoredCompanyResponse(
+            ticker=ticker,
+            company_name=companies[ticker].company_name if ticker in companies else ticker,
+            build_status=companies[ticker].build_status if ticker in companies else "unknown",
+            last_filing_date=companies[ticker].last_filing_date if ticker in companies else None,
+            current_health_score=companies[ticker].current_health_score
+            if ticker in companies
+            else None,
+        )
+        for ticker in tickers
+    ]

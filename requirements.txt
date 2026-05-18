@@ -83,6 +83,7 @@ email-validator==2.3.0
 plaid-python==39.2.0
 python-jose==3.5.0
 cryptography==46.0.5
+google-cloud-bigquery==3.40.1
 python-dotenv==1.2.2
 PyYAML==6.0.3
 redis==5.3.1

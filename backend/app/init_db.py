@@ -47,6 +47,7 @@ async def ensure_schema_updates() -> None:
 
     statements = [
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS expected_earnings_date TIMESTAMPTZ",
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS current_health_score DOUBLE PRECISION",
     ]
     async with engine.begin() as conn:
         for stmt in statements:
