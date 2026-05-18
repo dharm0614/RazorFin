@@ -534,6 +534,7 @@ async def _embed_batch_with_retry(texts: list[str], api_key: str) -> list[list[f
 def _pinecone_metadata(filing: Filing, draft: ChunkDraft, chunk_id: UUID) -> dict[str, Any]:
     return {
         "ticker": filing.ticker,
+        "source_type": "filing",
         "filing_type": filing.filing_type or "",
         "fiscal_period": filing.fiscal_period or "",
         "section_name": draft.section_name,
@@ -583,6 +584,15 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
             await _set_filing_status(filing_id, "failed")
             return result
 
+        filing_type_upper = (filing.filing_type or "").upper()
+        if filing_type_upper.startswith("4"):
+            from backend.workers.insider.monitor import handle_form4_filing
+
+            insider_summary = await handle_form4_filing(filing_id, ticker)
+            result.success = insider_summary.get("processed", 0) >= 0
+            result.error = insider_summary.get("error")
+            return result
+
         logger.info(
             "Processing filing %s (%s) — %s chars raw text",
             filing_id,
@@ -617,6 +627,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
             for draft in drafts:
                 chunk = Chunk(
                     filing_id=filing_id,
+                    source_type="filing",
                     ticker=ticker,
                     section_name=draft.section_name,
                     page_number=draft.page_number,

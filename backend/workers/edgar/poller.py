@@ -39,7 +39,7 @@ SEC_USER_AGENT: Final[str] = "Mozilla/5.0 RazorFin/1.0 contact@razorfin.com"
 POLL_INTERVAL_SECONDS: Final[int] = 300
 MAX_REQUESTS_PER_SECOND: Final[float] = 10.0
 MAX_RETRIES: Final[int] = 3
-FILING_TYPES: Final[tuple[str, ...]] = ("10-K", "10-Q", "8-K")
+FILING_TYPES: Final[tuple[str, ...]] = ("10-K", "10-Q", "8-K", "4")
 
 ATOM_URL_TEMPLATE: Final[str] = (
     "https://www.sec.gov/cgi-bin/browse-edgar"
@@ -64,7 +64,7 @@ def _atom_findall(parent: ET.Element, local_name: str) -> list[ET.Element]:
     return parent.findall(_atom_tag(local_name))
 
 TITLE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^(?P<filing_type>10-K(?:/A)?|10-Q(?:/A)?|8-K(?:/A)?)\s*-\s*"
+    r"^(?P<filing_type>10-K(?:/A)?|10-Q(?:/A)?|8-K(?:/A)?|4(?:/A)?)\s*-\s*"
     r"(?P<company>.+?)\s*\((?P<cik>\d+)\)",
     re.IGNORECASE,
 )

@@ -46,8 +46,20 @@ async def ensure_schema_updates() -> None:
     from backend.app.database import engine
 
     statements = [
+        "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS source_type VARCHAR(32) DEFAULT 'filing'",
+        "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS transcript_id UUID",
+        "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS speaker_name VARCHAR(255)",
+        "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS speaker_title VARCHAR(255)",
+        "ALTER TABLE chunks ALTER COLUMN filing_id DROP NOT NULL",
+        "UPDATE chunks SET source_type = 'filing' WHERE source_type IS NULL",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS expected_earnings_date TIMESTAMPTZ",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS current_health_score DOUBLE PRECISION",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_token VARCHAR(128)",
+        "UPDATE users SET email_verified = TRUE WHERE first_name IS NULL",
     ]
     async with engine.begin() as conn:
         for stmt in statements:
@@ -70,7 +82,9 @@ async def create_tables() -> list[str]:
         Holding,
         Portfolio,
         Referral,
+        InsiderTransaction,
         Subscription,
+        Transcript,
         User,
     )
 

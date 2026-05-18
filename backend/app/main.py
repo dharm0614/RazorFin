@@ -14,6 +14,7 @@ from backend.app.api import (
     chat_routes,
     company_routes,
     credits_routes,
+    insider_routes,
     plaid_routes,
     portfolio_routes,
     subscription_routes,
@@ -52,6 +53,7 @@ app.include_router(credits_routes.router, prefix="/credits")
 app.include_router(alert_routes.router, prefix="/alerts")
 app.include_router(chat_routes.router, prefix="/chat")
 app.include_router(company_routes.router, prefix="/companies")
+app.include_router(insider_routes.router, prefix="/insider")
 app.include_router(portfolio_routes.router, prefix="/portfolio")
 app.include_router(user_routes.router, prefix="/user")
 

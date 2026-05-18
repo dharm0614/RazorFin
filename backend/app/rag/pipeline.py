@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 from uuid import UUID
 
 import anthropic
@@ -23,7 +23,6 @@ from backend.app.rag.system_prompt import SYSTEM_PROMPT
 logger = logging.getLogger(__name__)
 
 VOYAGE_MODEL = os.getenv("VOYAGE_MODEL", "voyage-finance-2")
-# Override via ANTHROPIC_MODEL in .env if your API key does not have this snapshot.
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 TOP_K = 8
 MAX_TOKENS = 1000
@@ -31,6 +30,8 @@ MAX_TOKENS = 1000
 _CITE_PATTERN = re.compile(
     r"\[CITE:([0-9a-fA-F\-]{36})\]|CITE:([0-9a-fA-F\-]{36})",
 )
+
+DEFAULT_SOURCE_TYPES: tuple[str, ...] = ("filing", "transcript", "insider")
 
 
 def _embed_question_sync(question: str, api_key: str) -> list[float]:
@@ -69,18 +70,48 @@ def _parse_cited_chunk_ids(answer: str) -> list[UUID]:
     return ids
 
 
+def _normalize_source_types(
+    source_types: Optional[Sequence[str]],
+) -> list[str]:
+    if not source_types:
+        return list(DEFAULT_SOURCE_TYPES)
+    normalized = []
+    for st in source_types:
+        key = st.strip().lower()
+        if key in DEFAULT_SOURCE_TYPES and key not in normalized:
+            normalized.append(key)
+    return normalized or list(DEFAULT_SOURCE_TYPES)
+
+
+def _chunk_header(chunk: Chunk) -> str:
+    source = chunk.source_type or "filing"
+    if source == "transcript":
+        speaker = chunk.speaker_name or "Speaker"
+        title = chunk.speaker_title or ""
+        section = chunk.section_name or "transcript"
+        return (
+            f"TRANSCRIPT | {speaker}"
+            f"{f' ({title})' if title else ''} | {section}"
+        )
+    if source == "insider":
+        return f"INSIDER | {chunk.section_name or 'Form 4'}"
+    return (
+        f"FILING | Section: {chunk.section_name or 'General'} | "
+        f"Page: {chunk.page_number or 1}"
+    )
+
+
 def _build_user_message(question: str, chunks: list[Chunk]) -> str:
     parts = [
-        "Answer the subscriber's question using only the filing passages below.",
+        "Answer the subscriber's question using only the passages below.",
         "",
         f"QUESTION: {question}",
         "",
-        "FILING PASSAGES:",
+        "SOURCE PASSAGES:",
     ]
     for chunk in chunks:
         parts.append(
-            f"\nCHUNK [{chunk.id}] | Section: {chunk.section_name or 'General'} | "
-            f"Page: {chunk.page_number or 1}\n{chunk.raw_text or ''}"
+            f"\nCHUNK [{chunk.id}] | {_chunk_header(chunk)}\n{chunk.raw_text or ''}"
         )
     return "\n".join(parts)
 
@@ -89,9 +120,13 @@ async def _query_pinecone(
     question_vector: list[float],
     ticker: str,
     filing_type: Optional[str],
+    source_types: list[str],
 ) -> list[Any]:
     index = get_index()
-    filters: dict[str, Any] = {"ticker": {"$eq": ticker}}
+    filters: dict[str, Any] = {
+        "ticker": {"$eq": ticker},
+        "source_type": {"$in": source_types},
+    }
     if filing_type:
         filters["filing_type"] = {"$eq": filing_type}
 
@@ -142,15 +177,17 @@ async def run_rag_query(
     ticker: str,
     user_id: UUID,
     filing_type: Optional[str] = None,
+    source_types: Optional[Sequence[str]] = None,
     *,
     use_cache: bool = True,
 ) -> dict[str, Any]:
     """
-    Run the full RAG pipeline for a subscriber question against a ticker's filings.
+    Run the full RAG pipeline for a subscriber question against a ticker's sources.
 
     Steps: embed question → Pinecone top-8 → fetch chunks → Claude → citations → receipts.
     """
-    _ = user_id  # reserved for per-user logging, rate limits, and audit trails
+    _ = user_id
+    resolved_sources = _normalize_source_types(source_types)
 
     question_vector = await embed_question(question)
 
@@ -159,7 +196,9 @@ async def run_rag_query(
         if cached is not None:
             return cached
 
-    matches = await _query_pinecone(question_vector, ticker, filing_type)
+    matches = await _query_pinecone(
+        question_vector, ticker, filing_type, resolved_sources
+    )
     chunk_ids: list[UUID] = []
     for match in matches:
         try:
@@ -181,6 +220,7 @@ async def run_rag_query(
         "chunks_cited": len(cited_ids),
         "ticker": ticker,
         "question": question,
+        "source_types": resolved_sources,
         "from_cache": False,
     }
 

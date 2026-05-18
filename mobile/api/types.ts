@@ -1,0 +1,209 @@
+export interface AuthTokenResponse {
+  access_token: string;
+  user_id: string;
+  token_type?: string;
+}
+
+export interface MeResponse {
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  email_verified: boolean;
+  subscription_status: string;
+  plan_type: string | null;
+  credits_remaining: number;
+  referral_code: string | null;
+  plaid_connected: boolean;
+  created_at: string;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+}
+
+export interface VerificationStatusResponse {
+  email_verified: boolean;
+}
+
+export interface Holding {
+  ticker: string;
+  company_name: string | null;
+  quantity: number | null;
+  market_value: number | null;
+  last_updated: string | null;
+  health_score: number | null;
+  health_score_color: string | null;
+  unread_alert_count: number;
+  build_status: string | null;
+}
+
+export interface AddCompanyResponse {
+  status: string;
+  ticker: string;
+  estimated_minutes?: number;
+}
+
+export interface AlertListItem {
+  id: string;
+  ticker: string | null;
+  filing_type: string | null;
+  alert_type: string | null;
+  summary: string | null;
+  delivered_at: string | null;
+  opened_at: string | null;
+  is_read: boolean;
+}
+
+export interface AlertListResponse {
+  items: AlertListItem[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface Receipt {
+  chunk_id: string;
+  section_name: string;
+  page_number: number;
+  chunk_raw_text: string;
+  sentence_text: string;
+  sentence_char_start: number;
+  sentence_char_end: number;
+}
+
+export interface AlertDetail {
+  id: string;
+  ticker: string | null;
+  filing_type: string | null;
+  alert_type: string | null;
+  summary: string | null;
+  old_text: string | null;
+  new_text: string | null;
+  delivered_at: string | null;
+  opened_at: string | null;
+  receipts: Receipt[];
+}
+
+export interface ChatQueryResponse {
+  answer: string;
+  receipts: Receipt[];
+  chunks_retrieved: number;
+  chunks_cited: number;
+  ticker: string;
+  question: string;
+  credits_remaining: number | null;
+  unlimited: boolean;
+  days_before_earnings: number | null;
+}
+
+export interface CompanyProfile {
+  ticker: string;
+  company_name: string | null;
+  cik_number: string | null;
+  build_status: string;
+  last_filing_date: string | null;
+  current_health_score: number | null;
+  health_score_color: string | null;
+  health_score_history: {
+    score: number | null;
+    previous_score: number | null;
+    calculated_at: string;
+    filing_id: string | null;
+  }[];
+  recent_alerts: {
+    id: string;
+    alert_type: string | null;
+    summary: string | null;
+    delivered_at: string | null;
+  }[];
+  upcoming_earnings: string | null;
+  filing_history: {
+    id: string;
+    filing_type: string | null;
+    filed_at: string | null;
+    processing_status: string;
+    fiscal_period: string | null;
+  }[];
+  recent_transcripts: RecentTranscript[];
+  insider_activity: InsiderActivityItem[];
+  insider_sentiment: string | null;
+}
+
+export interface RecentTranscript {
+  id: string;
+  fiscal_quarter: string | null;
+  fiscal_year: number | null;
+  earnings_date: string | null;
+  call_type: string;
+}
+
+export interface InsiderActivityItem {
+  id: string;
+  filer_name: string | null;
+  filer_title: string | null;
+  transaction_type: string;
+  total_value: number | null;
+  transaction_date: string | null;
+  significance: string | null;
+  summary: string | null;
+}
+
+export interface TranscriptTurn {
+  speaker_name: string | null;
+  speaker_title: string | null;
+  section_name: string;
+  text: string;
+}
+
+export interface TranscriptDetail {
+  id: string;
+  ticker: string;
+  company_name: string | null;
+  earnings_date: string | null;
+  fiscal_quarter: string | null;
+  fiscal_year: number | null;
+  call_type: string;
+  prepared_remarks: string;
+  qa_section: string;
+  turns: TranscriptTurn[];
+}
+
+export interface EarningsBrief {
+  ticker: string;
+  generated_at: string;
+  cached: boolean;
+  what_changed: { title: string; content: string };
+  questions_to_answer: { title: string; content: string };
+  key_metrics: { title: string; content: string };
+}
+
+export interface UserProfile {
+  email: string;
+  subscription_status: string;
+  plan_type: string | null;
+  credits_remaining: number;
+  rollover_credits: number;
+  referral_code: string | null;
+  active_referral_count: number;
+  discount_percentage: number;
+  created_at: string;
+}
+
+export interface MonitoredCompany {
+  ticker: string;
+  company_name: string | null;
+  build_status: string;
+  last_filing_date: string | null;
+  current_health_score: number | null;
+}
+
+export interface CreateSubscriptionResponse {
+  subscription_id: string;
+  trial_end: string | null;
+  status: string;
+  client_secret: string | null;
+}

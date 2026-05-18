@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from uuid import UUID
 
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,7 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
 from backend.app.health_scores import get_health_score_color
-from backend.app.models import Alert, Chunk, Company, Filing, HealthScore, User
+from backend.app.models import (
+    Alert,
+    Chunk,
+    Company,
+    Filing,
+    HealthScore,
+    InsiderTransaction,
+    Transcript,
+    User,
+)
 from backend.app.redis_client import get_redis
 
 router = APIRouter(tags=["companies"])
@@ -48,6 +58,25 @@ class RecentAlertItem(BaseModel):
     delivered_at: Optional[datetime]
 
 
+class RecentTranscriptItem(BaseModel):
+    id: str
+    fiscal_quarter: Optional[str]
+    fiscal_year: Optional[int]
+    earnings_date: Optional[datetime]
+    call_type: str
+
+
+class InsiderActivityItem(BaseModel):
+    id: str
+    filer_name: Optional[str]
+    filer_title: Optional[str]
+    transaction_type: str
+    total_value: Optional[float]
+    transaction_date: Optional[datetime]
+    significance: Optional[str]
+    summary: Optional[str]
+
+
 class CompanyProfileResponse(BaseModel):
     ticker: str
     company_name: Optional[str]
@@ -60,6 +89,9 @@ class CompanyProfileResponse(BaseModel):
     recent_alerts: list[RecentAlertItem]
     upcoming_earnings: Optional[datetime]
     filing_history: list[FilingHistoryItem]
+    recent_transcripts: list[RecentTranscriptItem]
+    insider_activity: list[InsiderActivityItem]
+    insider_sentiment: Optional[str]
 
 
 class EarningsBriefSection(BaseModel):
@@ -232,6 +264,62 @@ async def company_profile(
         for f in filings_result.scalars().all()
     ]
 
+    transcripts_result = await db.execute(
+        select(Transcript)
+        .where(Transcript.ticker == ticker, Transcript.processing_status == "complete")
+        .order_by(desc(Transcript.earnings_date).nulls_last())
+        .limit(4)
+    )
+    recent_transcripts = [
+        RecentTranscriptItem(
+            id=str(t.id),
+            fiscal_quarter=t.fiscal_quarter,
+            fiscal_year=t.fiscal_year,
+            earnings_date=t.earnings_date,
+            call_type=t.call_type,
+        )
+        for t in transcripts_result.scalars().all()
+    ]
+
+    since_90 = datetime.now(timezone.utc) - timedelta(days=90)
+    insider_90_result = await db.execute(
+        select(InsiderTransaction).where(
+            InsiderTransaction.ticker == ticker,
+            InsiderTransaction.transaction_date >= since_90,
+        )
+    )
+    rows_90 = list(insider_90_result.scalars().all())
+    buy_vol = sum(
+        r.total_value or 0 for r in rows_90 if (r.transaction_type or "").upper() == "P"
+    )
+    sell_vol = sum(
+        r.total_value or 0 for r in rows_90 if (r.transaction_type or "").upper() == "S"
+    )
+    insider_sentiment = "bullish" if buy_vol >= sell_vol else "bearish"
+
+    insider_result = await db.execute(
+        select(InsiderTransaction)
+        .where(
+            InsiderTransaction.ticker == ticker,
+            InsiderTransaction.significance.in_(("high", "medium")),
+        )
+        .order_by(desc(InsiderTransaction.transaction_date).nulls_last())
+        .limit(5)
+    )
+    insider_activity = [
+        InsiderActivityItem(
+            id=str(row.id),
+            filer_name=row.filer_name,
+            filer_title=row.filer_title,
+            transaction_type="Buy" if (row.transaction_type or "").upper() == "P" else "Sell",
+            total_value=row.total_value,
+            transaction_date=row.transaction_date,
+            significance=row.significance,
+            summary=row.summary,
+        )
+        for row in insider_result.scalars().all()
+    ]
+
     score = company.current_health_score
     return CompanyProfileResponse(
         ticker=company.ticker,
@@ -245,6 +333,84 @@ async def company_profile(
         recent_alerts=recent_alerts,
         upcoming_earnings=company.expected_earnings_date,
         filing_history=filing_history,
+        recent_transcripts=recent_transcripts,
+        insider_activity=insider_activity,
+        insider_sentiment=insider_sentiment,
+    )
+
+
+class TranscriptTurnItem(BaseModel):
+    speaker_name: Optional[str]
+    speaker_title: Optional[str]
+    section_name: str
+    text: str
+
+
+class TranscriptDetailResponse(BaseModel):
+    id: str
+    ticker: str
+    company_name: Optional[str]
+    earnings_date: Optional[datetime]
+    fiscal_quarter: Optional[str]
+    fiscal_year: Optional[int]
+    call_type: str
+    prepared_remarks: str
+    qa_section: str
+    turns: list[TranscriptTurnItem]
+
+
+@router.get("/{ticker}/transcripts/{transcript_id}", response_model=TranscriptDetailResponse)
+async def transcript_detail(
+    ticker: str,
+    transcript_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TranscriptDetailResponse:
+    _ = user
+    ticker = ticker.upper()
+    try:
+        tid = UUID(transcript_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid transcript id",
+        ) from exc
+
+    transcript = await db.scalar(
+        select(Transcript).where(
+            Transcript.id == tid,
+            Transcript.ticker == ticker,
+        )
+    )
+    if not transcript:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transcript not found")
+
+    chunks_result = await db.execute(
+        select(Chunk)
+        .where(Chunk.transcript_id == transcript.id)
+        .order_by(Chunk.chunk_index)
+    )
+    turns = [
+        TranscriptTurnItem(
+            speaker_name=c.speaker_name,
+            speaker_title=c.speaker_title,
+            section_name=c.section_name or "prepared_remarks",
+            text=c.raw_text or "",
+        )
+        for c in chunks_result.scalars().all()
+    ]
+
+    return TranscriptDetailResponse(
+        id=str(transcript.id),
+        ticker=transcript.ticker,
+        company_name=transcript.company_name,
+        earnings_date=transcript.earnings_date,
+        fiscal_quarter=transcript.fiscal_quarter,
+        fiscal_year=transcript.fiscal_year,
+        call_type=transcript.call_type,
+        prepared_remarks=transcript.prepared_remarks or "",
+        qa_section=transcript.qa_section or "",
+        turns=turns,
     )
 
 

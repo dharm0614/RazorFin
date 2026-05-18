@@ -24,6 +24,7 @@ class ChatQueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     ticker: str = Field(min_length=1, max_length=20)
     filing_type: Optional[str] = None
+    source_types: Optional[list[str]] = None
 
 
 class ChatQueryResponse(BaseModel):
@@ -86,6 +87,7 @@ async def chat_query(
         ticker=ticker,
         user_id=user.id,
         filing_type=body.filing_type,
+        source_types=body.source_types,
     )
 
     now = datetime.now(timezone.utc)

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -35,6 +36,11 @@ class User(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    first_name: Mapped[Optional[str]] = mapped_column(String(100))
+    last_name: Mapped[Optional[str]] = mapped_column(String(100))
+    date_of_birth: Mapped[Optional[date]] = mapped_column(Date)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_verification_token: Mapped[Optional[str]] = mapped_column(String(128))
     password_hash: Mapped[Optional[str]] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -175,6 +181,67 @@ class Company(Base):
     current_health_score: Mapped[Optional[float]] = mapped_column(Float)
 
 
+class Transcript(Base):
+    __tablename__ = "transcripts"
+    __table_args__ = (
+        Index("ix_transcripts_ticker", "ticker"),
+        Index("ix_transcripts_earnings_date", "earnings_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ticker: Mapped[str] = mapped_column(String(20), nullable=False)
+    company_name: Mapped[Optional[str]] = mapped_column(String(255))
+    earnings_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    fiscal_quarter: Mapped[Optional[str]] = mapped_column(String(10))
+    fiscal_year: Mapped[Optional[int]] = mapped_column(Integer)
+    call_type: Mapped[str] = mapped_column(String(20), default="quarterly", nullable=False)
+    raw_text: Mapped[Optional[str]] = mapped_column(Text)
+    prepared_remarks: Mapped[Optional[str]] = mapped_column(Text)
+    qa_section: Mapped[Optional[str]] = mapped_column(Text)
+    processing_status: Mapped[str] = mapped_column(
+        String(50), default="pending", nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(50), default="motley_fool", nullable=False)
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    chunks: Mapped[list["Chunk"]] = relationship(
+        back_populates="transcript", cascade="all, delete-orphan"
+    )
+
+
+class InsiderTransaction(Base):
+    __tablename__ = "insider_transactions"
+    __table_args__ = (
+        Index("ix_insider_transactions_ticker", "ticker"),
+        Index("ix_insider_transactions_date", "transaction_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ticker: Mapped[str] = mapped_column(String(20), nullable=False)
+    filer_name: Mapped[Optional[str]] = mapped_column(String(255))
+    filer_title: Mapped[Optional[str]] = mapped_column(String(255))
+    transaction_type: Mapped[Optional[str]] = mapped_column(String(1))
+    shares_amount: Mapped[Optional[float]] = mapped_column(Float)
+    price_per_share: Mapped[Optional[float]] = mapped_column(Float)
+    total_value: Mapped[Optional[float]] = mapped_column(Float)
+    transaction_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    ownership_type: Mapped[Optional[str]] = mapped_column(String(50))
+    post_transaction_shares: Mapped[Optional[float]] = mapped_column(Float)
+    significance: Mapped[Optional[str]] = mapped_column(String(20))
+    summary: Mapped[Optional[str]] = mapped_column(Text)
+    form4_accession_number: Mapped[Optional[str]] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class Filing(Base):
     __tablename__ = "filings"
     __table_args__ = (
@@ -210,18 +277,28 @@ class Chunk(Base):
     __table_args__ = (
         Index("ix_chunks_ticker", "ticker"),
         Index("ix_chunks_filing_id", "filing_id"),
+        Index("ix_chunks_transcript_id", "transcript_id"),
+        Index("ix_chunks_source_type", "source_type"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    filing_id: Mapped[uuid.UUID] = mapped_column(
+    filing_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("filings.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
     )
+    transcript_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcripts.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    source_type: Mapped[str] = mapped_column(String(32), default="filing", nullable=False)
     ticker: Mapped[str] = mapped_column(String(20), nullable=False)
     section_name: Mapped[Optional[str]] = mapped_column(String(255))
+    speaker_name: Mapped[Optional[str]] = mapped_column(String(255))
+    speaker_title: Mapped[Optional[str]] = mapped_column(String(255))
     page_number: Mapped[Optional[int]] = mapped_column(Integer)
     chunk_index: Mapped[Optional[int]] = mapped_column(Integer)
     raw_text: Mapped[Optional[str]] = mapped_column(Text)
@@ -229,7 +306,8 @@ class Chunk(Base):
     char_end: Mapped[Optional[int]] = mapped_column(Integer)
     embedding_stored: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
-    filing: Mapped["Filing"] = relationship(back_populates="chunks")
+    filing: Mapped[Optional["Filing"]] = relationship(back_populates="chunks")
+    transcript: Mapped[Optional["Transcript"]] = relationship(back_populates="chunks")
 
 
 class Alert(Base):

@@ -44,6 +44,10 @@ class ExchangeResponse(BaseModel):
     holdings: list[HoldingOut]
 
 
+class PlaidStatusResponse(BaseModel):
+    connected: bool
+
+
 def _parse_plaid_holdings(plaid_data: dict[str, Any]) -> list[dict[str, Any]]:
     securities_by_id: dict[str, dict[str, Any]] = {
         s["security_id"]: s for s in plaid_data.get("securities", [])
@@ -113,6 +117,16 @@ async def sync_holdings(
     portfolio.last_synced = now
     await session.flush()
     return updated
+
+
+@router.get("/status", response_model=PlaidStatusResponse)
+async def plaid_status(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PlaidStatusResponse:
+    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
+    connected = bool(portfolio and portfolio.plaid_access_token)
+    return PlaidStatusResponse(connected=connected)
 
 
 @router.post("/link-token", response_model=LinkTokenResponse)

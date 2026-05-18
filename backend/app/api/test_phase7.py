@@ -39,6 +39,20 @@ stripe.api_key = settings.stripe_secret_key
 TEST_EMAIL_1 = "test@razorfin.com"
 TEST_EMAIL_2 = "test2@razorfin.com"
 TEST_PASSWORD = "TestPass123!"
+REGISTER_BODY = {
+    "email": TEST_EMAIL_1,
+    "password": TEST_PASSWORD,
+    "first_name": "Test",
+    "last_name": "User",
+    "date_of_birth": "1990-06-15",
+}
+REGISTER_BODY_2 = {
+    "email": TEST_EMAIL_2,
+    "password": TEST_PASSWORD,
+    "first_name": "Test",
+    "last_name": "Two",
+    "date_of_birth": "1992-03-20",
+}
 TEST_RESULTS: dict[str, bool] = {}
 TEST_ERRORS: dict[str, str] = {}
 
@@ -122,10 +136,7 @@ async def run_tests() -> None:
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Test 1 — Registration
         try:
-            resp = await client.post(
-                "/auth/register",
-                json={"email": TEST_EMAIL_1, "password": TEST_PASSWORD},
-            )
+            resp = await client.post("/auth/register", json=REGISTER_BODY)
             if resp.status_code != 200:
                 raise RuntimeError(f"HTTP {resp.status_code}: {resp.text}")
 
@@ -341,10 +352,7 @@ async def run_tests() -> None:
 
         # Test 9 — Referral
         try:
-            resp = await client.post(
-                "/auth/register",
-                json={"email": TEST_EMAIL_2, "password": TEST_PASSWORD},
-            )
+            resp = await client.post("/auth/register", json=REGISTER_BODY_2)
             if resp.status_code != 200:
                 raise RuntimeError(f"Register test2 failed: {resp.text}")
             token_2 = resp.json()["access_token"]

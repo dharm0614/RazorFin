@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import secrets
 import string
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from uuid import UUID
 
 import stripe
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +23,8 @@ from backend.app.auth import (
 )
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
-from backend.app.models import Credit, Subscription, User
+from backend.app.email_service import send_verification_email
+from backend.app.models import Credit, Portfolio, Subscription, User
 from config import settings
 
 stripe.api_key = settings.stripe_secret_key
@@ -36,6 +37,9 @@ _REFERRAL_ALPHABET = string.ascii_uppercase + string.digits
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    date_of_birth: date
 
 
 class LoginRequest(BaseModel):
@@ -47,19 +51,37 @@ class AuthResponse(BaseModel):
     access_token: str
     user_id: UUID
     token_type: str = "bearer"
+    email_verified: bool
 
 
 class MeResponse(BaseModel):
     email: str
+    first_name: Optional[str]
+    last_name: Optional[str]
+    email_verified: bool
     subscription_status: str
     plan_type: Optional[str]
     credits_remaining: int
     referral_code: Optional[str]
+    plaid_connected: bool
     created_at: datetime
+
+
+class VerificationStatusResponse(BaseModel):
+    email_verified: bool
+
+
+class VerifyEmailResponse(BaseModel):
+    email_verified: bool
+    message: str
 
 
 def _generate_referral_code() -> str:
     return "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(8))
+
+
+def _generate_verification_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 async def _unique_referral_code(session: AsyncSession) -> str:
@@ -83,6 +105,15 @@ def _latest_plan_type(user: User) -> Optional[str]:
     return sub.plan_type
 
 
+async def _issue_verification_email(user: User) -> None:
+    user.email_verification_token = _generate_verification_token()
+    send_verification_email(
+        to_email=user.email,
+        first_name=user.first_name or "there",
+        token=user.email_verification_token,
+    )
+
+
 @router.post("/register", response_model=AuthResponse)
 async def register(
     body: RegisterRequest,
@@ -98,9 +129,13 @@ async def register(
     referral_code = await _unique_referral_code(db)
     user = User(
         email=body.email.lower(),
+        first_name=body.first_name.strip(),
+        last_name=body.last_name.strip(),
+        date_of_birth=body.date_of_birth,
         password_hash=hash_password(body.password),
         referral_code=referral_code,
         subscription_status="free",
+        email_verified=False,
     )
     db.add(user)
     await db.flush()
@@ -118,12 +153,17 @@ async def register(
             detail=f"Stripe customer creation failed: {exc.user_message or str(exc)}",
         ) from exc
 
+    await _issue_verification_email(user)
     db.add(Credit(user_id=user.id, credits_remaining=100, credits_used=0))
     await db.commit()
     await db.refresh(user)
 
     token = create_access_token(user.id)
-    return AuthResponse(access_token=token, user_id=user.id)
+    return AuthResponse(
+        access_token=token,
+        user_id=user.id,
+        email_verified=user.email_verified,
+    )
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -151,7 +191,11 @@ async def login(
         )
 
     token = create_access_token(user.id)
-    return AuthResponse(access_token=token, user_id=user.id)
+    return AuthResponse(
+        access_token=token,
+        user_id=user.id,
+        email_verified=user.email_verified,
+    )
 
 
 @router.get("/me", response_model=MeResponse)
@@ -171,11 +215,65 @@ async def me(
         credit = await get_or_create_credits(db, user.id)
         await db.commit()
 
+    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
+    plaid_connected = bool(portfolio and portfolio.plaid_access_token)
+
     return MeResponse(
         email=user.email,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        email_verified=user.email_verified,
         subscription_status=user.subscription_status,
         plan_type=_latest_plan_type(user),
         credits_remaining=credit.credits_remaining if credit else 0,
         referral_code=user.referral_code,
+        plaid_connected=plaid_connected,
         created_at=user.created_at,
+    )
+
+
+@router.get("/verification-status", response_model=VerificationStatusResponse)
+async def verification_status(
+    user: User = Depends(get_current_user),
+) -> VerificationStatusResponse:
+    return VerificationStatusResponse(email_verified=user.email_verified)
+
+
+@router.post("/resend-verification")
+async def resend_verification(
+    current: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    user = await db.get(User, current.id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.email_verified:
+        return {"message": "Email already verified"}
+
+    await _issue_verification_email(user)
+    await db.commit()
+    return {"message": "Verification email sent"}
+
+
+@router.get("/verify-email", response_model=VerifyEmailResponse)
+async def verify_email(
+    token: str = Query(..., min_length=10),
+    db: AsyncSession = Depends(get_db),
+) -> VerifyEmailResponse:
+    user = await db.scalar(
+        select(User).where(User.email_verification_token == token)
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification link",
+        )
+
+    user.email_verified = True
+    user.email_verification_token = None
+    await db.commit()
+
+    return VerifyEmailResponse(
+        email_verified=True,
+        message="Email verified successfully",
     )

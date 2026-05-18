@@ -69,6 +69,16 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret: str = Field(alias="JWT_SECRET")
     internal_api_key: str | None = Field(default=None, alias="INTERNAL_API_KEY")
+    app_public_url: str = Field(
+        default="http://localhost:8000", alias="APP_PUBLIC_URL"
+    )
+
+    # Email (optional — verification links are logged if SMTP is not configured)
+    smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="SMTP_PORT")
+    smtp_user: str | None = Field(default=None, alias="SMTP_USER")
+    smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
+    smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
 
     @property
     def plaid_secret(self) -> str | None:

@@ -124,7 +124,13 @@ async def run_tests() -> None:
         try:
             resp = await client.post(
                 "/auth/register",
-                json={"email": TEST_EMAIL, "password": TEST_PASSWORD},
+                json={
+                    "email": TEST_EMAIL,
+                    "password": TEST_PASSWORD,
+                    "first_name": "Phase",
+                    "last_name": "Eight",
+                    "date_of_birth": "1988-11-01",
+                },
             )
             if resp.status_code != 200:
                 raise RuntimeError(f"Register failed: {resp.text}")

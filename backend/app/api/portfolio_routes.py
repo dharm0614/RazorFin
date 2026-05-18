@@ -7,14 +7,15 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
 from backend.app.health_scores import get_health_score_color
-from backend.app.models import Alert, Company, Holding, Portfolio, User
+from backend.app.api.insider_routes import InsiderTransactionItem, _to_item
+from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
 from backend.app.redis_client import FILING_PROCESSING_QUEUE
 from backend.workers.edgar.poller import get_arq_pool
 
@@ -212,3 +213,29 @@ async def list_monitored_companies(
         )
         for ticker in tickers
     ]
+
+
+@router.get("/insider-activity", response_model=list[InsiderTransactionItem])
+async def portfolio_insider_activity(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[InsiderTransactionItem]:
+    portfolio = await db.scalar(
+        select(Portfolio)
+        .where(Portfolio.user_id == user.id)
+        .options(selectinload(Portfolio.holdings))
+    )
+    if not portfolio or not portfolio.holdings:
+        return []
+
+    tickers = [h.ticker.upper() for h in portfolio.holdings]
+    result = await db.execute(
+        select(InsiderTransaction)
+        .where(
+            InsiderTransaction.ticker.in_(tickers),
+            InsiderTransaction.significance.in_(("high", "medium")),
+        )
+        .order_by(desc(InsiderTransaction.transaction_date).nulls_last())
+        .limit(50)
+    )
+    return [_to_item(row) for row in result.scalars().all()]
