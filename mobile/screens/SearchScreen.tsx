@@ -15,11 +15,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import { portfolio } from '../api/client';
 import type { MonitoredCompany } from '../api/types';
 import { COLORS } from '../config';
+import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
 
 export function SearchScreen({ navigation }: Props) {
+  const { requireTrial } = useTrial();
   const [query, setQuery] = useState('');
   const [monitored, setMonitored] = useState<MonitoredCompany[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +58,7 @@ export function SearchScreen({ navigation }: Props) {
     );
   }, [query, monitored]);
 
-  const addTicker = async (ticker: string) => {
+  const performAddTicker = async (ticker: string) => {
     setAdding(ticker);
     try {
       const res = await portfolio.addCompany(ticker);
@@ -74,6 +76,10 @@ export function SearchScreen({ navigation }: Props) {
     } finally {
       setAdding(null);
     }
+  };
+
+  const addTicker = (ticker: string) => {
+    if (!requireTrial(() => void performAddTicker(ticker))) return;
   };
 
   const onSubmitSearch = () => {

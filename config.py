@@ -69,9 +69,7 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret: str = Field(alias="JWT_SECRET")
     internal_api_key: str | None = Field(default=None, alias="INTERNAL_API_KEY")
-    app_public_url: str = Field(
-        default="http://localhost:8000", alias="APP_PUBLIC_URL"
-    )
+    app_public_url: str | None = Field(default=None, alias="APP_PUBLIC_URL")
 
     # Email (optional — verification links are logged if SMTP is not configured)
     smtp_host: str | None = Field(default=None, alias="SMTP_HOST")

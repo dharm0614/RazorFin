@@ -1,57 +1,70 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
+  Image,
   Modal,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { portfolio } from '../api/client';
+import { portfolio, alerts as alertsApi } from '../api/client';
 import type { Holding } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
 import { PlaidConnectBanner } from '../components/PlaidConnectBanner';
-import { PlaidSecurityNote } from '../components/PlaidSecurityNote';
-import { PortfolioChatBar } from '../components/PortfolioChatBar';
-import { COLORS } from '../config';
+import {
+  PORTFOLIO_CHAT_BAR_HEIGHT,
+  PortfolioChatBar,
+} from '../components/PortfolioChatBar';
+import { PortfolioChartIllustration } from '../components/icons/PortfolioChartIllustration';
+import { EmptyState } from '../components/ui/EmptyState';
+import { HomeSkeleton } from '../components/ui/HomeSkeleton';
+import { PressableScale } from '../components/ui/PressableScale';
+import { DEMO_HOLDINGS } from '../constants/demoPortfolio';
+import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
+import { useTrial } from '../context/TrialContext';
+import { hasActiveSubscription } from '../utils/subscription';
 import { usePlaidLink } from '../hooks/usePlaidLink';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import type { HomeStackParamList } from '../navigation/types';
 import { displayFirstName, timeOfDayGreeting } from '../utils/format';
+import { hapticMedium } from '../utils/haptics';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'HomeMain'>;
-
-const CHAT_BAR_EXTRA = 64;
+type Props = NativeStackScreenProps<HomeStackParamList, 'Home'>;
 
 export function HomeScreen({ navigation }: Props) {
-  const tabBarHeight = useBottomTabBarHeight();
+  const insets = useSafeAreaInsets();
   const { user, userProfile, isPlaidConnected, refreshUser } = useAuth();
+  const { requireTrial } = useTrial();
   const { openPlaidLink, linking: plaidLinking } = usePlaidLink();
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [newTicker, setNewTicker] = useState('');
   const [adding, setAdding] = useState(false);
-  const [inlineTicker, setInlineTicker] = useState('');
-  const [inlineAdding, setInlineAdding] = useState(false);
 
-  const tickers = useMemo(() => holdings.map((h) => h.ticker), [holdings]);
+  const isDemoMode = !hasActiveSubscription(user, userProfile) && holdings.length === 0;
+  const displayHoldings = holdings.length > 0 ? holdings : isDemoMode ? DEMO_HOLDINGS : [];
+  const tickers = useMemo(() => displayHoldings.map((h) => h.ticker), [displayHoldings]);
   const { prices, loading: pricesLoading, refresh: refreshPrices } = useLiveStockPrices(tickers);
 
   const load = useCallback(async () => {
     try {
-      const data = await portfolio.holdings();
+      const [data, alertRes] = await Promise.all([
+        portfolio.holdings(),
+        alertsApi.list(1, 20).catch(() => ({ items: [] })),
+      ]);
       setHoldings(data);
+      setHasUnreadAlerts(alertRes.items.some((a) => !a.is_read));
     } catch {
       setHoldings([]);
     } finally {
@@ -75,23 +88,19 @@ export function HomeScreen({ navigation }: Props) {
 
   const plan = userProfile?.plan_type ?? user?.plan_type;
   const maxCompanies = plan === 'platinum' ? 999 : 15;
-  const canAdd = holdings.length < maxCompanies;
-
+  const canAdd = !isDemoMode && holdings.length < maxCompanies;
   const firstName = displayFirstName(user?.first_name, user?.email ?? '');
+  /** Extra scroll room so the last card clears the FAB; list ends above the fixed chat bar. */
+  const listBottomPadding = spacing['2xl'];
 
-  const addCompany = async (tickerRaw: string, fromInline = false) => {
+  const addCompany = async (tickerRaw: string) => {
     const ticker = tickerRaw.trim().toUpperCase();
     if (!ticker) return;
-    if (fromInline) {
-      setInlineAdding(true);
-    } else {
-      setAdding(true);
-    }
+    setAdding(true);
     try {
       const res = await portfolio.addCompany(ticker);
       setModalVisible(false);
       setNewTicker('');
-      setInlineTicker('');
       await load();
       if (res.status === 'building') {
         alert(`Building ${ticker} — ready in ~${res.estimated_minutes ?? 30} min`);
@@ -100,11 +109,11 @@ export function HomeScreen({ navigation }: Props) {
       alert('Could not add company');
     } finally {
       setAdding(false);
-      setInlineAdding(false);
     }
   };
 
   const onConnectPlaid = async () => {
+    void hapticMedium();
     const ok = await openPlaidLink();
     if (ok) {
       await refreshUser();
@@ -113,89 +122,78 @@ export function HomeScreen({ navigation }: Props) {
   };
 
   const openChat = () => {
-    const ticker = holdings[0]?.ticker ?? 'AAPL';
+    const ticker = displayHoldings[0]?.ticker ?? 'AAPL';
     navigation.navigate('Chat', { ticker, autoFocus: true });
   };
 
-  const listBottomPadding = tabBarHeight + CHAT_BAR_EXTRA + 16;
+  const showPlaidBanner = !isPlaidConnected && displayHoldings.length > 0 && !isDemoMode;
+  const showEmpty = displayHoldings.length === 0;
+
+  const scrollListHeader = (
+    <>
+      <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
+      <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
+      {showPlaidBanner ? (
+        <PlaidConnectBanner onPress={onConnectPlaid} loading={plaidLinking} />
+      ) : null}
+    </>
+  );
 
   if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+      <View style={styles.container}>
+        <HomeSkeleton />
       </View>
     );
   }
 
-  const showPlaidBanner = !isPlaidConnected;
-  const showPlaidEmptyState = !isPlaidConnected && holdings.length === 0;
-
   return (
     <View style={styles.container}>
-      <Text style={styles.greeting}>
-        {timeOfDayGreeting()}, {firstName}
-      </Text>
-      {showPlaidBanner && (
-        <PlaidConnectBanner onPress={onConnectPlaid} loading={plaidLinking} />
-      )}
-      {showPlaidEmptyState ? (
-        <View style={styles.plaidEmpty}>
-          <View style={styles.plaidIconWrap}>
-            <Ionicons name="briefcase-outline" size={56} color={COLORS.splash} />
-          </View>
-          <Text style={styles.plaidEmptyTitle}>Your portfolio is one tap away</Text>
-          <Text style={styles.plaidEmptyText}>
-            Connect your brokerage to see holdings, health scores, and filing alerts tailored
-            to what you own.
-          </Text>
-          <TouchableOpacity
-            style={styles.plaidPrimaryBtn}
-            onPress={onConnectPlaid}
-            disabled={plaidLinking}
+      <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
+        <View style={styles.headerRow}>
+          <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
+          <Text style={styles.headerBrand}>RazorFin</Text>
+          <View style={{ flex: 1 }} />
+          <PressableScale
+            style={styles.bellBtn}
+            onPress={() => navigation.getParent()?.navigate('Alerts')}
+            scaleTo={0.95}
           >
-            {plaidLinking ? (
-              <ActivityIndicator color={COLORS.white} />
-            ) : (
-              <Text style={styles.plaidPrimaryBtnText}>Connect Your Brokerage Account</Text>
-            )}
-          </TouchableOpacity>
-          <Text style={styles.manualLabel}>Or add a company by ticker</Text>
-          <View style={styles.inlineSearchRow}>
-            <TextInput
-              style={styles.inlineInput}
-              placeholder="e.g. AAPL"
-              placeholderTextColor={COLORS.gray600}
-              autoCapitalize="characters"
-              value={inlineTicker}
-              onChangeText={setInlineTicker}
-              onSubmitEditing={() => addCompany(inlineTicker, true)}
-            />
-            <TouchableOpacity
-              style={styles.inlineAddBtn}
-              onPress={() => addCompany(inlineTicker, true)}
-              disabled={inlineAdding}
-            >
-              {inlineAdding ? (
-                <ActivityIndicator color={COLORS.white} size="small" />
-              ) : (
-                <Text style={styles.inlineAddText}>Add</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-          <PlaidSecurityNote />
+            <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
+            {hasUnreadAlerts ? <View style={styles.bellDot} /> : null}
+          </PressableScale>
         </View>
-      ) : holdings.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>No companies yet</Text>
-          <Text style={styles.emptyText}>Add companies to track filings and alerts.</Text>
-          <TouchableOpacity style={styles.addBtn} onPress={() => setModalVisible(true)}>
-            <Text style={styles.addBtnText}>Add Companies</Text>
-          </TouchableOpacity>
+      </View>
+
+      {showEmpty ? (
+        <View style={styles.scrollArea}>
+          <View style={styles.scrollContent}>
+            {scrollListHeader}
+            <EmptyState
+              illustration={<PortfolioChartIllustration />}
+              title="Start monitoring your portfolio"
+              subtitle="Connect your brokerage or search for companies to begin tracking filings and alerts."
+              primaryLabel="Connect Brokerage"
+              onPrimaryPress={onConnectPlaid}
+              secondaryLabel="Add Manually"
+              onSecondaryPress={() => {
+                if (
+                  !requireTrial(() => {
+                    setModalVisible(true);
+                  })
+                ) {
+                  return;
+                }
+              }}
+            />
+          </View>
         </View>
       ) : (
         <FlatList
-          data={holdings}
+          style={styles.scrollArea}
+          data={displayHoldings}
           keyExtractor={(item) => item.ticker}
+          ListHeaderComponent={scrollListHeader}
           renderItem={({ item }) => (
             <CompanyCard
               item={{
@@ -211,22 +209,36 @@ export function HomeScreen({ navigation }: Props) {
               }
             />
           )}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          contentContainerStyle={{ paddingBottom: listBottomPadding }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primaryDark}
+              colors={[colors.primaryDark]}
+            />
+          }
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: listBottomPadding },
+          ]}
           showsVerticalScrollIndicator={false}
         />
       )}
-      {canAdd && holdings.length > 0 && (
-        <TouchableOpacity
-          style={[styles.addFab, { bottom: tabBarHeight + CHAT_BAR_EXTRA + 8 }]}
-          onPress={() => setModalVisible(true)}
+
+      {canAdd && displayHoldings.length > 0 && (
+        <PressableScale
+          style={[styles.addFab, { bottom: PORTFOLIO_CHAT_BAR_HEIGHT + spacing.sm }]}
+          onPress={() => {
+            if (!requireTrial(() => setModalVisible(true))) return;
+          }}
+          scaleTo={0.95}
         >
-          <Ionicons name="add" size={22} color={COLORS.white} />
-        </TouchableOpacity>
+          <Ionicons name="add" size={22} color={colors.white} />
+        </PressableScale>
       )}
-      {!showPlaidEmptyState && (
-        <PortfolioChatBar bottomOffset={tabBarHeight} onPress={openChat} onSendPress={openChat} />
-      )}
+
+      {!showEmpty && <PortfolioChatBar onPress={openChat} onSendPress={openChat} />}
+
       <Modal visible={modalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modal}>
@@ -234,24 +246,23 @@ export function HomeScreen({ navigation }: Props) {
             <TextInput
               style={styles.input}
               placeholder="Ticker (e.g. AAPL)"
+              placeholderTextColor={colors.textTertiary}
               autoCapitalize="characters"
               value={newTicker}
               onChangeText={setNewTicker}
             />
-            <TouchableOpacity
-              style={styles.addBtn}
-              onPress={() => addCompany(newTicker)}
-              disabled={adding}
+            <PressableScale
+              style={styles.modalPrimary}
+              onPress={() => {
+                if (!requireTrial(() => void addCompany(newTicker))) return;
+              }}
+              enableHaptic={false}
             >
-              {adding ? (
-                <ActivityIndicator color={COLORS.white} />
-              ) : (
-                <Text style={styles.addBtnText}>Add</Text>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <Text style={styles.modalPrimaryText}>{adding ? 'Adding…' : 'Add'}</Text>
+            </PressableScale>
+            <PressableScale onPress={() => setModalVisible(false)}>
               <Text style={styles.cancel}>Cancel</Text>
-            </TouchableOpacity>
+            </PressableScale>
           </View>
         </View>
       </Modal>
@@ -260,87 +271,97 @@ export function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.gray100, padding: 16 },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  greeting: { fontSize: 22, fontWeight: '700', color: COLORS.text, marginBottom: 12 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  emptyTitle: { fontSize: 20, fontWeight: '700' },
-  emptyText: { textAlign: 'center', color: COLORS.gray600, marginTop: 8, marginBottom: 20 },
-  plaidEmpty: { flex: 1, paddingHorizontal: 8, paddingTop: 8 },
-  plaidIconWrap: {
-    alignSelf: 'center',
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: '#e8f3ed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
+  container: { flex: 1, backgroundColor: colors.backgroundSubtle },
+  header: {
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
-  plaidEmptyTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    color: COLORS.text,
-    marginBottom: 10,
-  },
-  plaidEmptyText: {
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    color: COLORS.gray600,
-    marginBottom: 24,
-  },
-  plaidPrimaryBtn: {
-    backgroundColor: COLORS.splash,
-    height: 54,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-  },
-  plaidPrimaryBtnText: { color: COLORS.white, fontSize: 17, fontWeight: '700' },
-  manualLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.gray600,
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  inlineSearchRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  inlineInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: COLORS.gray200,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    backgroundColor: COLORS.white,
-  },
-  inlineAddBtn: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
+  headerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
-  inlineAddText: { color: COLORS.white, fontWeight: '700', fontSize: 15 },
-  addBtn: { backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 10 },
-  addBtnText: { color: COLORS.white, fontWeight: '700' },
+  headerLogo: { width: 28, height: 28, marginRight: spacing.sm },
+  headerBrand: { ...typography.title },
+  bellBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.inputBackground,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.danger,
+  },
+  scrollArea: { flex: 1 },
+  scrollContent: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+  greeting: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    letterSpacing: -0.3,
+  },
+  greetingSub: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    marginTop: 2,
+    marginBottom: spacing.base,
+  },
   addFab: {
     position: 'absolute',
-    left: 20,
+    right: spacing.lg,
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: COLORS.primaryDark,
+    backgroundColor: colors.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  modal: { backgroundColor: COLORS.white, padding: 24, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-  modalTitle: { fontSize: 20, fontWeight: '700', marginBottom: 12 },
-  input: { borderWidth: 1, borderColor: COLORS.gray200, borderRadius: 10, padding: 14, marginBottom: 12 },
-  cancel: { textAlign: 'center', color: COLORS.gray600, marginTop: 12 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modal: {
+    backgroundColor: colors.background,
+    padding: spacing.xl,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+  },
+  modalTitle: { ...typography.title, marginBottom: spacing.md },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    ...typography.body,
+  },
+  modalPrimary: {
+    backgroundColor: colors.primaryDark,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  modalPrimaryText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  cancel: {
+    ...typography.body,
+    textAlign: 'center',
+    color: colors.textTertiary,
+    marginTop: spacing.md,
+  },
 });

@@ -1,67 +1,75 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { COLORS } from '../config';
+import { colors, radius, shadows, spacing, typography } from '../constants/theme';
+import { PressableScale } from './ui/PressableScale';
+import { hapticMedium } from '../utils/haptics';
+
+/** Total height of the fixed chat bar (border + padding + input row). */
+export const PORTFOLIO_CHAT_BAR_HEIGHT = 48 + spacing.md * 2 + 1;
 
 interface Props {
-  bottomOffset: number;
   onPress: () => void;
   onSendPress?: () => void;
 }
 
-export function PortfolioChatBar({ bottomOffset, onPress, onSendPress }: Props) {
+export function PortfolioChatBar({ onPress, onSendPress }: Props) {
   const onSend = onSendPress ?? onPress;
 
   return (
-    <View style={[styles.wrapper, { bottom: bottomOffset }]}>
-      <TouchableOpacity style={styles.bar} onPress={onPress} activeOpacity={0.9}>
+    <View style={styles.wrapper}>
+      <PressableScale style={styles.bar} onPress={onPress} enableHaptic={false}>
+        <Ionicons name="sparkles-outline" size={18} color={colors.textTertiary} />
         <Text style={styles.placeholder}>Ask anything about your portfolio</Text>
-        <TouchableOpacity style={styles.sendBtn} onPress={onSend} hitSlop={8}>
-          <Ionicons name="arrow-up" size={20} color={COLORS.white} />
-        </TouchableOpacity>
-      </TouchableOpacity>
+        <PressableScale
+          style={styles.sendBtn}
+          onPress={() => {
+            void hapticMedium();
+            onSend();
+          }}
+          scaleTo={0.95}
+          enableHaptic={false}
+        >
+          <Ionicons name="arrow-up" size={18} color={colors.white} />
+        </PressableScale>
+      </PressableScale>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 8,
-    backgroundColor: 'transparent',
+    paddingHorizontal: spacing.base,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    backgroundColor: colors.background,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+    ...shadows.subtle,
   },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-    borderRadius: 24,
+    height: 48,
+    borderRadius: radius.xl,
+    backgroundColor: colors.inputBackground,
     borderWidth: 1,
-    borderColor: COLORS.gray200,
-    paddingLeft: 18,
-    paddingRight: 6,
-    paddingVertical: 6,
-    minHeight: 48,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 8,
+    borderColor: colors.border,
+    paddingLeft: spacing.base,
+    paddingRight: spacing.sm,
+    gap: spacing.sm,
   },
   placeholder: {
     flex: 1,
-    fontSize: 16,
-    color: COLORS.gray600,
+    ...typography.body,
+    color: colors.textTertiary,
   },
   sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.primary,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
   },

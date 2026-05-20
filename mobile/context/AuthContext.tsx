@@ -23,7 +23,6 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   isEmailVerified: boolean;
-  isSubscribed: boolean;
   isPlaidConnected: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -32,8 +31,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-const ACTIVE_STATUSES = new Set(['active', 'trialing']);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
@@ -87,7 +84,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await auth.register(payload);
       await setStoredToken(result.access_token);
       setToken(result.access_token);
-      await refreshUser();
+      try {
+        await refreshUser();
+      } catch {
+        // Account was created; allow navigation to email verification even if /me fails briefly.
+        setUser({
+          email: payload.email,
+          first_name: payload.first_name,
+          last_name: payload.last_name,
+          email_verified: result.email_verified ?? false,
+          subscription_status: 'free',
+          plan_type: null,
+          credits_remaining: 0,
+          referral_code: null,
+          plaid_connected: false,
+          created_at: new Date().toISOString(),
+        });
+      }
     },
     [refreshUser]
   );
@@ -107,7 +120,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       isAuthenticated: token !== null,
       isEmailVerified: user?.email_verified === true,
-      isSubscribed: ACTIVE_STATUSES.has(user?.subscription_status ?? ''),
       isPlaidConnected: user?.plaid_connected === true,
       login,
       logout,

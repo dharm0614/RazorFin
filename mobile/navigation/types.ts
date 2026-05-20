@@ -5,7 +5,7 @@ export type AuthStackParamList = {
 };
 
 export type HomeStackParamList = {
-  HomeMain: undefined;
+  Home: undefined;
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
   Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
@@ -22,6 +22,7 @@ export type AlertsStackParamList = {
 export type SearchStackParamList = {
   SearchMain: undefined;
   CompanyProfile: { ticker: string };
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
 };
 
 export type MainTabParamList = {
@@ -34,7 +35,6 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   Auth: undefined;
   EmailVerification: undefined;
-  Paywall: undefined;
-  ConnectPortfolio: undefined;
   Main: undefined;
+  CardEntry: { plan: 'gold' | 'platinum' };
 };

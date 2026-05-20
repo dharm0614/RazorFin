@@ -8,13 +8,19 @@ from email.message import EmailMessage
 from config import settings
 
 
-def verification_link(token: str) -> str:
-    base = settings.app_public_url.rstrip("/")
+def verification_link(token: str, *, base_url: str) -> str:
+    base = base_url.rstrip("/")
     return f"{base}/auth/verify-email?token={token}"
 
 
-def send_verification_email(*, to_email: str, first_name: str, token: str) -> None:
-    link = verification_link(token)
+def send_verification_email(
+    *,
+    to_email: str,
+    first_name: str,
+    token: str,
+    public_base_url: str,
+) -> None:
+    link = verification_link(token, base_url=public_base_url)
     subject = "Verify your RazorFin email"
     body = (
         f"Hi {first_name},\n\n"

@@ -9,7 +9,7 @@ from typing import Optional
 from uuid import UUID
 
 import stripe
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,18 +105,30 @@ def _latest_plan_type(user: User) -> Optional[str]:
     return sub.plan_type
 
 
-async def _issue_verification_email(user: User) -> None:
+def _public_base_url(request: Request) -> str:
+    configured = settings.app_public_url
+    if configured and configured.strip():
+        return configured.strip().rstrip("/")
+    host = request.headers.get("host")
+    if host:
+        return f"{request.url.scheme}://{host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+async def _issue_verification_email(user: User, request: Request) -> None:
     user.email_verification_token = _generate_verification_token()
     send_verification_email(
         to_email=user.email,
         first_name=user.first_name or "there",
         token=user.email_verification_token,
+        public_base_url=_public_base_url(request),
     )
 
 
 @router.post("/register", response_model=AuthResponse)
 async def register(
     body: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AuthResponse:
     existing = await db.scalar(select(User).where(User.email == body.email.lower()))
@@ -153,7 +165,7 @@ async def register(
             detail=f"Stripe customer creation failed: {exc.user_message or str(exc)}",
         ) from exc
 
-    await _issue_verification_email(user)
+    await _issue_verification_email(user, request)
     db.add(Credit(user_id=user.id, credits_remaining=100, credits_used=0))
     await db.commit()
     await db.refresh(user)
@@ -241,6 +253,7 @@ async def verification_status(
 
 @router.post("/resend-verification")
 async def resend_verification(
+    request: Request,
     current: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
@@ -250,7 +263,7 @@ async def resend_verification(
     if user.email_verified:
         return {"message": "Email already verified"}
 
-    await _issue_verification_email(user)
+    await _issue_verification_email(user, request)
     await db.commit()
     return {"message": "Verification email sent"}
 

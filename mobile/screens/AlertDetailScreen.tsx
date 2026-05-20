@@ -5,16 +5,20 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { alerts } from '../api/client';
 import type { AlertDetail, Receipt } from '../api/types';
 import { HighlightedText } from '../components/HighlightedText';
-import { COLORS } from '../config';
+import { PressableScale } from '../components/ui/PressableScale';
+import { colors, radius, shadows, spacing, typography } from '../constants/theme';
+import { useTrial } from '../context/TrialContext';
 import type { HomeStackParamList } from '../navigation/types';
+import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'AlertDetail'>;
 
@@ -35,11 +39,23 @@ function highlightRange(text: string, receipt: Receipt): { start: number; end: n
   return { start, end };
 }
 
+function alertTypeLabel(alert: AlertDetail): { label: string; bg: string; fg: string } {
+  const t = (alert.alert_type ?? '').toLowerCase();
+  if (t.includes('insider')) {
+    return { label: 'Insider Activity', bg: colors.receiptCurrentBg, fg: colors.accentGreen };
+  }
+  if (t.includes('earnings') || t.includes('transcript')) {
+    return { label: 'Earnings Update', bg: '#fffbeb', fg: colors.gold };
+  }
+  return { label: 'Material Change', bg: colors.receiptPreviousBg, fg: colors.danger };
+}
+
 export function AlertDetailScreen({ route, navigation }: Props) {
+  const insets = useSafeAreaInsets();
+  const { requireTrial } = useTrial();
   const { alertId, ticker } = route.params;
   const [alert, setAlert] = useState<AlertDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeReceiptIndex, setActiveReceiptIndex] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -55,8 +71,8 @@ export function AlertDetailScreen({ route, navigation }: Props) {
     })();
   }, [alertId]);
 
-  const activeReceipt = alert?.receipts[activeReceiptIndex];
   const newText = alert?.new_text ?? '';
+  const activeReceipt = alert?.receipts[0];
   const highlight = useMemo(() => {
     if (!activeReceipt || !newText) return { start: 0, end: 0 };
     return highlightRange(newText, activeReceipt);
@@ -70,7 +86,7 @@ export function AlertDetailScreen({ route, navigation }: Props) {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ActivityIndicator size="large" color={colors.primaryDark} />
       </View>
     );
   }
@@ -78,99 +94,214 @@ export function AlertDetailScreen({ route, navigation }: Props) {
   if (!alert) {
     return (
       <View style={styles.centered}>
-        <Text>Alert not found</Text>
+        <Text style={typography.body}>Alert not found</Text>
       </View>
     );
   }
 
+  const typePill = alertTypeLabel(alert);
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
-      <View style={styles.section}>
-        <Text style={styles.ticker}>{alert.ticker}</Text>
-        <Text style={styles.meta}>
-          {alert.filing_type} · {alert.alert_type}
-        </Text>
-        <Text style={styles.summary}>{alert.summary}</Text>
-        <View style={styles.row}>
-          <TouchableOpacity style={styles.outlineBtn} onPress={() => Linking.openURL(secUrl)}>
-            <Text style={styles.outlineBtnText}>View Original Filing</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() =>
-              navigation.navigate('Chat', {
-                ticker: ticker ?? alert.ticker ?? '',
-                initialQuestion: `Explain this alert: ${alert.summary?.slice(0, 120)}`,
-              })
-            }
-          >
-            <Text style={styles.primaryBtnText}>Ask AI</Text>
-          </TouchableOpacity>
+    <View style={styles.flex}>
+      <View style={[styles.navBar, { paddingTop: insets.top + spacing.sm }]}>
+        <PressableScale onPress={() => navigation.goBack()} style={styles.navBtn}>
+          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+        </PressableScale>
+        <Text style={styles.navTitle}>{alert.ticker}</Text>
+        <PressableScale style={styles.navBtn} onPress={() => Linking.openURL(secUrl)}>
+          <Ionicons name="share-outline" size={22} color={colors.textPrimary} />
+        </PressableScale>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={{ paddingBottom: spacing['4xl'] }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.summaryCard}>
+          <View style={[styles.typeTag, { backgroundColor: typePill.bg }]}>
+            <Text style={[styles.typeTagText, { color: typePill.fg }]}>{typePill.label}</Text>
+          </View>
+          <Text style={styles.summaryText}>{alert.summary}</Text>
         </View>
-      </View>
 
-      <Text style={styles.sectionTitle}>Receipts</Text>
-      <View style={[styles.textBlock, styles.oldBlock]}>
-        <Text style={styles.blockLabel}>Previous filing</Text>
-        <Text style={styles.bodyText}>{alert.old_text ?? '—'}</Text>
-      </View>
-      <View style={[styles.textBlock, styles.newBlock]}>
-        <Text style={styles.blockLabel}>Current filing</Text>
-        {newText ? (
-          <HighlightedText
-            text={newText}
-            highlightStart={highlight.start}
-            highlightEnd={highlight.end}
-            style={styles.bodyText}
-          />
-        ) : (
-          <Text style={styles.bodyText}>—</Text>
-        )}
-      </View>
+        <Text style={styles.sectionLabel}>Source Document</Text>
 
-      {alert.receipts.length > 1 && (
-        <>
-          <Text style={styles.sectionTitle}>Related receipts</Text>
-          {alert.receipts.map((r, i) => (
-            <TouchableOpacity
-              key={r.chunk_id}
-              style={[styles.receiptCard, i === activeReceiptIndex && styles.receiptActive]}
-              onPress={() => setActiveReceiptIndex(i)}
-            >
-              <Text style={styles.receiptTitle}>{r.section_name}</Text>
-              <Text style={styles.receiptMeta}>Page {r.page_number}</Text>
-              <Text numberOfLines={2} style={styles.receiptPreview}>
-                {r.sentence_text || r.chunk_raw_text.slice(0, 120)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </>
-      )}
-    </ScrollView>
+        <View style={styles.receiptPrevious}>
+          <Text style={styles.receiptLabelPrev}>PREVIOUS</Text>
+          <Text style={styles.receiptBody}>{alert.old_text ?? '—'}</Text>
+        </View>
+
+        <View style={styles.receiptCurrent}>
+          <Text style={styles.receiptLabelCurr}>CURRENT</Text>
+          {newText ? (
+            <HighlightedText
+              text={newText}
+              highlightStart={highlight.start}
+              highlightEnd={highlight.end}
+              style={styles.receiptBody}
+              dimSurrounding
+            />
+          ) : (
+            <Text style={styles.receiptBody}>—</Text>
+          )}
+        </View>
+
+        <View style={styles.btnRow}>
+          <PressableScale
+            style={styles.outlineBtn}
+            onPress={() => Linking.openURL(secUrl)}
+          >
+            <Text style={styles.outlineBtnText}>View Original Filing</Text>
+          </PressableScale>
+          <PressableScale
+            style={styles.primaryBtn}
+            onPress={() => {
+              void hapticMedium();
+              if (
+                !requireTrial(() =>
+                  navigation.navigate('Chat', {
+                    ticker: ticker ?? alert.ticker ?? '',
+                    initialQuestion: `Explain this alert: ${alert.summary?.slice(0, 120)}`,
+                  })
+                )
+              ) {
+                return;
+              }
+            }}
+            enableHaptic={false}
+          >
+            <Text style={styles.primaryBtnText}>Ask AI About This</Text>
+          </PressableScale>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.gray100 },
+  flex: { flex: 1, backgroundColor: colors.backgroundSubtle },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  section: { backgroundColor: COLORS.white, padding: 16, marginBottom: 12 },
-  ticker: { fontSize: 24, fontWeight: '800' },
-  meta: { color: COLORS.gray600, marginTop: 4 },
-  summary: { marginTop: 12, fontSize: 16, lineHeight: 24 },
-  row: { flexDirection: 'row', gap: 8, marginTop: 16 },
-  outlineBtn: { flex: 1, borderWidth: 1, borderColor: COLORS.primary, padding: 12, borderRadius: 8, alignItems: 'center' },
-  outlineBtnText: { color: COLORS.primary, fontWeight: '600' },
-  primaryBtn: { flex: 1, backgroundColor: COLORS.primary, padding: 12, borderRadius: 8, alignItems: 'center' },
-  primaryBtnText: { color: COLORS.white, fontWeight: '600' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', marginHorizontal: 16, marginBottom: 8 },
-  textBlock: { marginHorizontal: 16, marginBottom: 12, padding: 12, borderRadius: 10 },
-  oldBlock: { backgroundColor: COLORS.oldTextBg },
-  newBlock: { backgroundColor: COLORS.newTextBg },
-  blockLabel: { fontSize: 12, fontWeight: '700', marginBottom: 8, color: COLORS.gray600 },
-  bodyText: { fontSize: 15, lineHeight: 22 },
-  receiptCard: { backgroundColor: COLORS.white, marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: COLORS.gray200 },
-  receiptActive: { borderColor: COLORS.primary, borderWidth: 2 },
-  receiptTitle: { fontWeight: '700' },
-  receiptMeta: { fontSize: 12, color: COLORS.gray600 },
-  receiptPreview: { marginTop: 6, color: COLORS.gray600 },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.sm,
+    paddingBottom: spacing.md,
+    backgroundColor: colors.background,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
+  },
+  navBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  scroll: { flex: 1 },
+  summaryCard: {
+    backgroundColor: colors.cardBackground,
+    marginHorizontal: spacing.base,
+    marginTop: spacing.base,
+    padding: spacing.base,
+    borderRadius: radius.lg,
+    ...shadows.card,
+  },
+  typeTag: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    marginBottom: spacing.md,
+  },
+  typeTagText: {
+    ...typography.micro,
+    fontWeight: '600',
+  },
+  summaryText: {
+    ...typography.body,
+    lineHeight: 22,
+  },
+  sectionLabel: {
+    ...typography.micro,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textTertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginHorizontal: spacing.base,
+    marginTop: spacing.xl,
+    marginBottom: spacing.md,
+  },
+  receiptPrevious: {
+    marginHorizontal: spacing.base,
+    marginBottom: spacing.md,
+    padding: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.receiptPreviousBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.danger,
+  },
+  receiptCurrent: {
+    marginHorizontal: spacing.base,
+    marginBottom: spacing.xl,
+    padding: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.receiptCurrentBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.success,
+  },
+  receiptLabelPrev: {
+    ...typography.micro,
+    fontWeight: '600',
+    color: colors.danger,
+    marginBottom: spacing.sm,
+  },
+  receiptLabelCurr: {
+    ...typography.micro,
+    fontWeight: '600',
+    color: colors.success,
+    marginBottom: spacing.sm,
+  },
+  receiptBody: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textPrimary,
+  },
+  btnRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginHorizontal: spacing.base,
+  },
+  outlineBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  outlineBtnText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.primaryDark,
+  },
+  primaryBtn: {
+    flex: 1,
+    backgroundColor: colors.primaryDark,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  primaryBtnText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.white,
+  },
 });

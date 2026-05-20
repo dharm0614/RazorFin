@@ -5,16 +5,17 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TAGLINE } from '../config';
+import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import type { AuthStackParamList } from '../navigation/types';
-
-const LANDING_GREEN = '#0a3d2a';
+import { PressableScale } from '../components/ui/PressableScale';
+import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Landing'>;
 
@@ -22,112 +23,141 @@ export function LandingScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <LinearGradient
+      colors={[colors.primaryDark, colors.primaryLight]}
+      style={styles.gradient}
+    >
       <StatusBar
         barStyle="light-content"
-        backgroundColor={LANDING_GREEN}
+        backgroundColor={colors.primaryDark}
         translucent={Platform.OS === 'android'}
       />
+      <View
+        style={[
+          styles.container,
+          { paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+      >
+        <View style={styles.topSection}>
+          <View style={styles.logoGlow}>
+            <Image
+              source={require('../assets/logo.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          </View>
+          <Text style={styles.title}>RazorFin</Text>
+          <Text style={styles.tagline}>{TAGLINE}</Text>
+          <Text style={styles.coverageLine}>Monitors over 10,000 public companies.</Text>
+        </View>
 
-      <View style={styles.topSection}>
-        <Image
-          source={require('../assets/logo.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-        <Text style={styles.title}>RazorFin</Text>
-        <Text style={styles.tagline}>{TAGLINE}</Text>
+        <View style={styles.bottomSection}>
+          <PressableScale
+            style={styles.primaryBtn}
+            onPress={() => {
+              void hapticMedium();
+              navigation.navigate('Register');
+            }}
+            enableHaptic={false}
+          >
+            <Text style={styles.primaryBtnText}>Start Free Trial</Text>
+          </PressableScale>
+
+          <PressableScale
+            style={styles.secondaryBtn}
+            onPress={() => {
+              void hapticMedium();
+              navigation.navigate('Login');
+            }}
+            enableHaptic={false}
+          >
+            <Text style={styles.secondaryBtnText}>Sign In</Text>
+          </PressableScale>
+
+          <Text style={styles.footer}>14-day free trial · Cancel anytime</Text>
+        </View>
       </View>
-
-      <View style={styles.bottomSection}>
-        <TouchableOpacity
-          style={styles.primaryBtn}
-          onPress={() => navigation.navigate('Register')}
-          activeOpacity={0.9}
-        >
-          <Text style={styles.primaryBtnText}>Start Free Trial</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.secondaryBtn}
-          onPress={() => navigation.navigate('Login')}
-          activeOpacity={0.9}
-        >
-          <Text style={styles.secondaryBtnText}>Sign In</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.footer}>
-          14-day free trial · No credit card required until trial ends
-        </Text>
-      </View>
-    </View>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: LANDING_GREEN,
-  },
+  gradient: { flex: 1 },
+  container: { flex: 1 },
   topSection: {
     flex: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: spacing.xl,
+  },
+  logoGlow: {
+    shadowColor: '#ffffff',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 40,
+    marginBottom: spacing.xl,
   },
   logo: {
-    width: 140,
-    height: 140,
-    marginBottom: 20,
+    width: 100,
+    height: 100,
   },
   title: {
     fontSize: 36,
     fontWeight: '700',
-    color: '#ffffff',
+    color: colors.white,
+    letterSpacing: -0.5,
   },
   tagline: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.75)',
-    marginTop: 10,
+    ...typography.body,
+    color: 'rgba(255,255,255,0.7)',
+    marginTop: spacing.md,
     textAlign: 'center',
+  },
+  coverageLine: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.55)',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    marginTop: 8,
   },
   bottomSection: {
     flex: 1,
     justifyContent: 'flex-end',
-    paddingHorizontal: 24,
-    paddingBottom: 16,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.base,
   },
   primaryBtn: {
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: '#ffffff',
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: spacing.base,
+    ...shadows.card,
   },
   primaryBtnText: {
-    color: LANDING_GREEN,
-    fontSize: 17,
-    fontWeight: '700',
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.primaryDark,
   },
   secondaryBtn: {
-    height: 52,
-    borderRadius: 14,
+    height: 56,
+    borderRadius: radius.lg,
     borderWidth: 1.5,
-    borderColor: '#ffffff',
+    borderColor: 'rgba(255,255,255,0.5)',
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
+    marginBottom: spacing.base,
   },
   secondaryBtnText: {
-    color: '#ffffff',
-    fontSize: 17,
+    ...typography.body,
     fontWeight: '600',
+    color: colors.white,
   },
   footer: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.45)',
     textAlign: 'center',
     lineHeight: 16,
   },

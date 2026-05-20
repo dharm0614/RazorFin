@@ -42,8 +42,13 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      navigateToLogin();
+      const url = String(error.config?.url ?? '');
+      const isAuthAttempt =
+        url.includes('/auth/login') || url.includes('/auth/register');
+      if (!isAuthAttempt) {
+        await SecureStore.deleteItemAsync(TOKEN_KEY);
+        navigateToLogin();
+      }
     }
     return Promise.reject(error);
   }

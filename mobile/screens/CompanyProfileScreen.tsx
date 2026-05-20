@@ -7,18 +7,28 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-
 import { companies } from '../api/client';
 import type { CompanyProfile } from '../api/types';
 import { COLORS } from '../config';
-import type { HomeStackParamList } from '../navigation/types';
+import { PressableScale } from '../components/ui/PressableScale';
+import { useTrial } from '../context/TrialContext';
+import type { HomeStackParamList, SearchStackParamList } from '../navigation/types';
 import { healthColor } from '../utils/format';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'CompanyProfile'>;
+type ProfileParams = { ticker: string };
 
-export function CompanyProfileScreen({ route, navigation }: Props) {
+export function CompanyProfileScreen({
+  route,
+  navigation,
+}: {
+  route: { params: ProfileParams };
+  navigation: {
+    navigate: (screen: string, params?: object) => void;
+    goBack: () => void;
+  };
+}) {
   const { ticker } = route.params;
+  const { requireTrial } = useTrial();
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>('alerts');
@@ -233,6 +243,24 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
           <Text style={styles.briefBtnText}>Pre-Earnings Brief</Text>
         </TouchableOpacity>
       )}
+
+      <PressableScale
+        style={styles.askAiBtn}
+        onPress={() => {
+          if (
+            !requireTrial(() =>
+              navigation.navigate('Chat', {
+                ticker,
+                autoFocus: true,
+              })
+            )
+          ) {
+            return;
+          }
+        }}
+      >
+        <Text style={styles.askAiBtnText}>Ask AI</Text>
+      </PressableScale>
     </ScrollView>
   );
 }
@@ -276,6 +304,15 @@ const styles = StyleSheet.create({
   muted: { color: COLORS.gray600 },
   briefBtn: { backgroundColor: COLORS.primary, padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 8 },
   briefBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 16 },
+  askAiBtn: {
+    backgroundColor: COLORS.primary,
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 24,
+  },
+  askAiBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 16 },
   linkRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.gray200 },
   linkRowText: { fontSize: 15, fontWeight: '600', color: COLORS.primary },
   sentimentPill: {

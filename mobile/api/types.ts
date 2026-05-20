@@ -2,6 +2,7 @@ export interface AuthTokenResponse {
   access_token: string;
   user_id: string;
   token_type?: string;
+  email_verified?: boolean;
 }
 
 export interface MeResponse {

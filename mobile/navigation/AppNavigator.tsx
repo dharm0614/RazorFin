@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-
 import { OnboardingModal } from '../components/OnboardingModal';
-import { COLORS } from '../config';
+import { CustomTabBar } from '../components/ui/CustomTabBar';
+import { colors, screenTransition } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
+import { TrialProvider } from '../context/TrialContext';
+import { useUnreadAlertCount } from '../hooks/useUnreadAlertCount';
 import { isOnboardingCompleted, setOnboardingCompleted } from '../utils/onboardingStorage';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
 import { AlertsScreen } from '../screens/AlertsScreen';
+import { CardEntryScreen } from '../screens/CardEntryScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CompanyProfileScreen } from '../screens/CompanyProfileScreen';
 import { EarningsBriefScreen } from '../screens/EarningsBriefScreen';
@@ -18,11 +20,8 @@ import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { LandingScreen } from '../screens/LandingScreen';
 import { LoginScreen } from '../screens/LoginScreen';
-import { ConnectPortfolioScreen } from '../screens/ConnectPortfolioScreen';
-import { PaywallScreen } from '../screens/PaywallScreen';
 import { TranscriptDetailScreen } from '../screens/TranscriptDetailScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
-import { isManualPortfolioSetup } from '../utils/portfolioSetupStorage';
 import { consumeOpenSearchOnMain } from '../utils/pendingNavigation';
 import { SearchScreen } from '../screens/SearchScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
@@ -54,24 +53,62 @@ function AuthNavigator() {
   );
 }
 
+const stackScreenOptions = {
+  ...screenTransition,
+  headerStyle: { backgroundColor: colors.background },
+  headerTintColor: colors.primaryDark,
+  headerTitleStyle: { fontWeight: '600' as const },
+};
+
+const homeStackScreenOptions = {
+  ...stackScreenOptions,
+  tabBarLabel: 'Home',
+  title: 'Home',
+  headerBackTitle: 'Home',
+};
+
 function HomeNavigator() {
   return (
-    <HomeStack.Navigator>
-      <HomeStack.Screen name="HomeMain" component={HomeScreen} options={{ title: 'Portfolio' }} />
-      <HomeStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
-      <HomeStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ title: 'Alert' }} />
-      <HomeStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
-      <HomeStack.Screen name="EarningsBrief" component={EarningsBriefScreen} options={{ title: 'Earnings Brief' }} />
-      <HomeStack.Screen name="TranscriptDetail" component={TranscriptDetailScreen} options={{ title: 'Earnings Call' }} />
+    <HomeStack.Navigator screenOptions={homeStackScreenOptions} initialRouteName="Home">
+      <HomeStack.Screen
+        name="Home"
+        component={HomeScreen}
+        options={{ headerShown: false, title: 'Home', headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
+        name="CompanyProfile"
+        component={CompanyProfileScreen}
+        options={{ title: 'Company', headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
+        name="AlertDetail"
+        component={AlertDetailScreen}
+        options={{ headerShown: false, headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={{ title: 'Ask AI', headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
+        name="EarningsBrief"
+        component={EarningsBriefScreen}
+        options={{ title: 'Earnings Brief', headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
+        name="TranscriptDetail"
+        component={TranscriptDetailScreen}
+        options={{ title: 'Earnings Call', headerBackTitle: 'Home' }}
+      />
     </HomeStack.Navigator>
   );
 }
 
 function AlertsNavigator() {
   return (
-    <AlertsStack.Navigator>
-      <AlertsStack.Screen name="AlertsMain" component={AlertsScreen} options={{ title: 'Alerts' }} />
-      <AlertsStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ title: 'Alert' }} />
+    <AlertsStack.Navigator screenOptions={stackScreenOptions}>
+      <AlertsStack.Screen name="AlertsMain" component={AlertsScreen} options={{ headerShown: false }} />
+      <AlertsStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ headerShown: false }} />
       <AlertsStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
     </AlertsStack.Navigator>
   );
@@ -79,164 +116,131 @@ function AlertsNavigator() {
 
 function SearchNavigator() {
   return (
-    <SearchStack.Navigator>
+    <SearchStack.Navigator screenOptions={stackScreenOptions}>
       <SearchStack.Screen name="SearchMain" component={SearchScreen} options={{ title: 'Search' }} />
       <SearchStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
+      <SearchStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
     </SearchStack.Navigator>
   );
 }
 
 function MainTabsNavigator() {
   const initialRouteName = consumeOpenSearchOnMain() ? 'Search' : 'Home';
+  const unreadAlerts = useUnreadAlertCount();
 
   return (
     <Tab.Navigator
       initialRouteName={initialRouteName}
-      screenOptions={({ route }) => ({
-        tabBarActiveTintColor: COLORS.primary,
-        headerShown: false,
-        tabBarIcon: ({ color, size }) => {
-          const map: Record<string, keyof typeof Ionicons.glyphMap> = {
-            Home: 'home',
-            Alerts: 'notifications',
-            Search: 'search',
-            Settings: 'settings',
-          };
-          return <Ionicons name={map[route.name] ?? 'ellipse'} size={size} color={color} />;
-        },
-      })}
+      tabBar={(props) => <CustomTabBar {...props} unreadAlerts={unreadAlerts} />}
+      screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen name="Home" component={HomeNavigator} />
-      <Tab.Screen name="Alerts" component={AlertsNavigator} />
-      <Tab.Screen name="Search" component={SearchNavigator} />
-      <Tab.Screen name="Settings" component={SettingsScreen} options={{ headerShown: true, title: 'Settings' }} />
+      <Tab.Screen
+        name="Home"
+        component={HomeNavigator}
+        options={{ title: 'Home', tabBarLabel: 'Home' }}
+      />
+      <Tab.Screen name="Alerts" component={AlertsNavigator} options={{ title: 'Alerts' }} />
+      <Tab.Screen name="Search" component={SearchNavigator} options={{ title: 'Search' }} />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ headerShown: true, title: 'Settings', headerStyle: { backgroundColor: colors.settingsGroupedBg } }}
+      />
     </Tab.Navigator>
   );
 }
 
-function MainWithOnboarding() {
-  const { user, userProfile, refreshUser } = useAuth();
+/** Verified users only — trial UI lives here, never on auth/landing screens. */
+function AuthenticatedNavigator() {
+  const { user, userProfile, refreshUser, isLoading } = useAuth();
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [checked, setChecked] = useState(false);
+  const [onboardingChecked, setOnboardingChecked] = useState(false);
 
+  // Read AsyncStorage once per user — do not depend on refreshUser (avoids remount loops).
   useEffect(() => {
-    (async () => {
-      const done = await isOnboardingCompleted();
-      setShowOnboarding(!done);
-      setChecked(true);
-      if (!done) {
-        try {
-          await refreshUser();
-        } catch {
-          /* referral code from profile is optional */
-        }
-      }
-    })();
-  }, [refreshUser]);
-
-  const handleComplete = useCallback(async () => {
-    await setOnboardingCompleted();
-    setShowOnboarding(false);
-  }, []);
-
-  const referralCode = user?.referral_code ?? userProfile?.referral_code;
-
-  return (
-    <>
-      <MainTabsNavigator />
-      {checked && showOnboarding && (
-        <OnboardingModal
-          visible
-          referralCode={referralCode}
-          onComplete={handleComplete}
-        />
-      )}
-    </>
-  );
-}
-
-function PortfolioSetupGate({
-  onConnected,
-  onManualSetup,
-}: {
-  onConnected: () => void;
-  onManualSetup: () => void;
-}) {
-  return (
-    <ConnectPortfolioScreen
-      onPortfolioConnected={onConnected}
-      onManualSetup={onManualSetup}
-    />
-  );
-}
-
-function AppRoutes() {
-  const { isAuthenticated, isEmailVerified, isSubscribed, isPlaidConnected, refreshUser } =
-    useAuth();
-  const [manualSetup, setManualSetup] = useState<boolean | null>(null);
-  const [setupGateReady, setSetupGateReady] = useState(false);
-
-  useEffect(() => {
-    if (!isSubscribed) {
-      setManualSetup(null);
-      setSetupGateReady(false);
+    if (isLoading || !user?.email) {
       return;
     }
+    const email = user.email;
     let cancelled = false;
     (async () => {
-      const manual = await isManualPortfolioSetup();
-      if (!cancelled) {
-        setManualSetup(manual);
-        setSetupGateReady(true);
-      }
+      const done = await isOnboardingCompleted(email);
+      if (cancelled) return;
+      setShowOnboarding(!done);
+      setOnboardingChecked(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [isSubscribed, isPlaidConnected]);
+  }, [isLoading, user?.email]);
 
-  const needsPortfolioSetup =
-    isSubscribed && setupGateReady && !isPlaidConnected && !manualSetup;
+  // Load referral code for slide 5 after we know onboarding should show.
+  useEffect(() => {
+    if (!showOnboarding) return;
+    void refreshUser().catch(() => {
+      /* referral code from profile is optional */
+    });
+  }, [showOnboarding, refreshUser]);
 
-  const handlePortfolioConnected = useCallback(async () => {
-    await refreshUser();
-    setManualSetup(false);
-  }, [refreshUser]);
+  const handleOnboardingComplete = useCallback(async () => {
+    if (user?.email) {
+      await setOnboardingCompleted(user.email);
+    }
+    setShowOnboarding(false);
+  }, [user?.email]);
 
-  const handleManualSetup = useCallback(() => {
-    setManualSetup(true);
-  }, []);
+  const onboardingActive = onboardingChecked && showOnboarding;
+  const referralCode = user?.referral_code ?? userProfile?.referral_code;
 
   return (
-    <RootStack.Navigator screenOptions={{ headerShown: false }}>
-      {!isAuthenticated ? (
-        <RootStack.Screen name="Auth" component={AuthNavigator} />
-      ) : !isEmailVerified ? (
-        <RootStack.Screen name="EmailVerification" component={EmailVerificationScreen} />
-      ) : !isSubscribed ? (
-        <RootStack.Screen name="Paywall" component={PaywallScreen} />
-      ) : !setupGateReady ? (
-        <RootStack.Screen name="ConnectPortfolio">
-          {() => (
-            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.white }}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-            </View>
-          )}
-        </RootStack.Screen>
-      ) : needsPortfolioSetup ? (
-        <RootStack.Screen name="ConnectPortfolio">
-          {() => (
-            <PortfolioSetupGate
-              onConnected={handlePortfolioConnected}
-              onManualSetup={handleManualSetup}
-            />
-          )}
-        </RootStack.Screen>
-      ) : (
-        <RootStack.Screen name="Main" component={MainWithOnboarding} />
+    <TrialProvider onboardingActive={onboardingActive}>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="Main" component={MainTabsNavigator} />
+        <RootStack.Screen
+          name="CardEntry"
+          component={CardEntryScreen}
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+      </RootStack.Navigator>
+      {onboardingActive && (
+        <OnboardingModal
+          visible
+          referralCode={referralCode}
+          onComplete={handleOnboardingComplete}
+        />
       )}
-    </RootStack.Navigator>
+    </TrialProvider>
   );
+}
+
+/**
+ * Navigation gates: JWT present + email verified → Main tabs.
+ * Subscription is never checked here; use TrialContext.requireTrial on premium actions only.
+ */
+function AppRoutes() {
+  const { isAuthenticated, isEmailVerified, isLoading } = useAuth();
+
+  if (isLoading) {
+    return null;
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="Auth" component={AuthNavigator} />
+      </RootStack.Navigator>
+    );
+  }
+
+  if (!isEmailVerified) {
+    return (
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="EmailVerification" component={EmailVerificationScreen} />
+      </RootStack.Navigator>
+    );
+  }
+
+  return <AuthenticatedNavigator />;
 }
 
 export function AppNavigator() {
@@ -245,7 +249,7 @@ export function AppNavigator() {
   const onSplashFinish = useCallback(() => setSplashDone(true), []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.splash }}>
+    <View style={{ flex: 1, backgroundColor: colors.primaryDark }}>
       {splashDone && (
         <NavigationContainer ref={navigationRef}>
           <AppRoutes />

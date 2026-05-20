@@ -16,10 +16,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 
-import { HealthBattery } from './HealthBattery';
-import { COLORS, TAGLINE } from '../config';
+import { LinearGradient } from 'expo-linear-gradient';
 
-const ACCENT = '#0a3d2a';
+import { TAGLINE } from '../config';
+import { colors, radius, shadows, spacing, typography } from '../constants/theme';
+import { HealthBattery } from './HealthBattery';
+import { PressableScale } from './ui/PressableScale';
+import { hapticMedium } from '../utils/haptics';
+
 const SLIDE_COUNT = 5;
 
 interface Props {
@@ -43,38 +47,44 @@ function ProgressDots({ index }: { index: number }) {
 
 function SlideIcon({ name }: { name: keyof typeof Ionicons.glyphMap }) {
   return (
-    <View style={styles.iconCircle}>
-      <Ionicons name={name} size={36} color={ACCENT} />
+    <View style={styles.iconHalo}>
+      <Ionicons name={name} size={40} color={colors.white} />
     </View>
   );
 }
 
 function SlideShell({
+  icon,
   children,
   width,
-  height,
 }: {
+  icon: keyof typeof Ionicons.glyphMap;
   children: React.ReactNode;
   width: number;
   height: number;
 }) {
   return (
-    <View style={[styles.slidePage, styles.slideScroll, { width, height }]}>
-      {children}
+    <View style={[styles.slidePage, { width }]}>
+      <LinearGradient
+        colors={[colors.primaryDark, colors.primaryLight]}
+        style={styles.slideGradient}
+      >
+        <SlideIcon name={icon} />
+      </LinearGradient>
+      <View style={styles.slideContent}>{children}</View>
     </View>
   );
 }
 
 function Slide1({ width, height }: { width: number; height: number }) {
   return (
-    <SlideShell width={width} height={height}>
-      <SlideIcon name="shield-checkmark" />
+    <SlideShell icon="shield-checkmark" width={width} height={height}>
       <Text style={styles.title}>Welcome to RazorFin</Text>
       <Text style={styles.subtitle}>{TAGLINE}</Text>
       <Text style={styles.body}>
-        RazorFin monitors every SEC filing for every company you own and alerts you the
-        moment something material changes. You will never be caught off guard by news that
-        was hiding in plain sight.
+        RazorFin tracks everything companies officially disclose. Filings. Earnings calls.
+        Insider transactions. The moment anything material changes in a company you own you
+        will know about it before most people do.
       </Text>
       <Text style={styles.footnote}>Used by serious investors who want the edge.</Text>
     </SlideShell>
@@ -83,15 +93,13 @@ function Slide1({ width, height }: { width: number; height: number }) {
 
 function Slide2({ width, height }: { width: number; height: number }) {
   return (
-    <SlideShell width={width} height={height}>
-      <SlideIcon name="notifications" />
+    <SlideShell icon="notifications" width={width} height={height}>
       <Text style={styles.title}>Know within minutes. Not days.</Text>
-      <Text style={styles.subtitle}>Real alerts. Real documents.</Text>
+      <Text style={styles.subtitle}>Real-time alerts. Real documents.</Text>
       <Text style={styles.body}>
-        When Apple, Tesla, or any company you own files with the SEC we detect it within 4
-        minutes. You get a push notification showing exactly what changed in the actual
-        filing document with the specific sentence highlighted so you can verify it
-        yourself.
+        The moment a company you own discloses something material you receive a push
+        notification showing exactly what changed in the actual document with the specific
+        sentence highlighted so you can verify it yourself.
       </Text>
       <View style={styles.alertMock}>
         <View style={styles.alertBorder} />
@@ -107,9 +115,8 @@ function Slide2({ width, height }: { width: number; height: number }) {
 
 function Slide3({ width, height }: { width: number; height: number }) {
   return (
-    <SlideShell width={width} height={height}>
-      <SlideIcon name="chatbubble-ellipses" />
-      <Text style={styles.title}>Ask anything about your stocks.</Text>
+    <SlideShell icon="chatbubble-ellipses" width={width} height={height}>
+      <Text style={styles.title}>The analyst your portfolio deserves.</Text>
       <Text style={styles.subtitle}>Answers sourced from real filings.</Text>
       <Text style={styles.body}>
         Our AI reads every filing for every company you own. Ask it anything. It answers
@@ -130,8 +137,7 @@ function Slide3({ width, height }: { width: number; height: number }) {
 
 function Slide4({ width, height }: { width: number; height: number }) {
   return (
-    <SlideShell width={width} height={height}>
-      <SlideIcon name="battery-half" />
+    <SlideShell icon="battery-half" width={width} height={height}>
       <Text style={styles.title}>Always know the health of your positions.</Text>
       <Text style={styles.subtitle}>Signals from every filing.</Text>
       <Text style={styles.body}>
@@ -160,7 +166,7 @@ function Slide4({ width, height }: { width: number; height: number }) {
               <Text style={styles.healthTicker}>XYZC</Text>
               <Text style={styles.healthName}>Example Corp</Text>
             </View>
-            <Ionicons name="warning" size={18} color={COLORS.red} style={{ marginLeft: 6 }} />
+            <Ionicons name="warning" size={18} color={colors.danger} style={{ marginLeft: 6 }} />
           </View>
           <HealthBattery score={34} />
         </View>
@@ -187,8 +193,7 @@ function Slide5({
   };
 
   return (
-    <SlideShell width={width} height={height}>
-      <SlideIcon name="gift" />
+    <SlideShell icon="gift" width={width} height={height}>
       <Text style={styles.title}>Share RazorFin. Save on RazorFin.</Text>
       <Text style={styles.subtitle}>The more you share the less you pay.</Text>
       <Text style={styles.body}>
@@ -198,19 +203,19 @@ function Slide5({
       <View style={styles.referralCard}>
         <View style={styles.referralRow}>
           <View style={styles.referralLeft}>
-            <Ionicons name="person" size={20} color={ACCENT} />
+            <Ionicons name="person" size={20} color={colors.primaryDark} />
             <Text style={styles.referralLabel}>1–2 referrals</Text>
           </View>
-          <Ionicons name="arrow-forward" size={18} color={COLORS.gray600} />
+          <Ionicons name="arrow-forward" size={18} color={colors.textTertiary} />
           <Text style={styles.referralDiscount}>25% off forever</Text>
         </View>
         <View style={styles.referralDivider} />
         <View style={styles.referralRow}>
           <View style={styles.referralLeft}>
-            <Ionicons name="people" size={20} color={ACCENT} />
+            <Ionicons name="people" size={20} color={colors.primaryDark} />
             <Text style={styles.referralLabel}>3+ referrals</Text>
           </View>
-          <Ionicons name="arrow-forward" size={18} color={COLORS.gray600} />
+          <Ionicons name="arrow-forward" size={18} color={colors.textTertiary} />
           <Text style={styles.referralDiscount}>50% off forever</Text>
         </View>
       </View>
@@ -235,7 +240,7 @@ function Slide5({
 export function OnboardingModal({ visible, referralCode, onComplete }: Props) {
   const { width: screenW, height: screenH } = useWindowDimensions();
   const cardW = screenW * 0.9;
-  const cardH = screenH * 0.85;
+  const cardH = screenH * 0.8;
   const slideW = cardW;
   const slideH = cardH - 120;
 
@@ -245,17 +250,18 @@ export function OnboardingModal({ visible, referralCode, onComplete }: Props) {
   const [modalVisible, setModalVisible] = useState(visible);
 
   useEffect(() => {
-    if (visible) {
-      setModalVisible(true);
-      setIndex(0);
-      translateY.setValue(screenH);
-      Animated.spring(translateY, {
-        toValue: 0,
-        useNativeDriver: true,
-        damping: 22,
-        stiffness: 180,
-      }).start();
-    }
+    if (!visible) return;
+    setModalVisible(true);
+    setIndex(0);
+    translateY.setValue(screenH);
+    const animation = Animated.spring(translateY, {
+      toValue: 0,
+      useNativeDriver: true,
+      damping: 22,
+      stiffness: 180,
+    });
+    animation.start();
+    return () => animation.stop();
   }, [visible, screenH, translateY]);
 
   const dismiss = () => {
@@ -324,8 +330,6 @@ export function OnboardingModal({ visible, referralCode, onComplete }: Props) {
             },
           ]}
         >
-          <ProgressDots index={index} />
-
           <FlatList
             ref={listRef}
             data={[0, 1, 2, 3, 4]}
@@ -352,12 +356,19 @@ export function OnboardingModal({ visible, referralCode, onComplete }: Props) {
           />
 
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.nextBtn} onPress={goNext} activeOpacity={0.85}>
-              <Text style={styles.nextText}>{isLast ? 'Get Started' : 'Next'}</Text>
-              {!isLast && (
-                <Ionicons name="chevron-forward" size={20} color={ACCENT} />
-              )}
-            </TouchableOpacity>
+            <ProgressDots index={index} />
+            <PressableScale
+              style={styles.nextBtn}
+              onPress={() => {
+                void hapticMedium();
+                goNext();
+              }}
+              enableHaptic={false}
+            >
+              <Text style={styles.nextText}>
+                {isLast ? 'Get Started ✨' : 'Next'}
+              </Text>
+            </PressableScale>
           </View>
         </Animated.View>
       </View>
@@ -368,171 +379,145 @@ export function OnboardingModal({ visible, referralCode, onComplete }: Props) {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: colors.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
   card: {
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
+    backgroundColor: colors.background,
+    borderRadius: 28,
     overflow: 'hidden',
-    paddingTop: 20,
-    paddingBottom: 16,
+    ...shadows.modal,
   },
   dotsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
+    gap: spacing.sm,
+    marginBottom: spacing.base,
   },
-  dot: {
-    borderRadius: 999,
-  },
+  dot: { borderRadius: 3 },
   dotActive: {
-    width: 10,
-    height: 10,
-    backgroundColor: ACCENT,
+    width: 24,
+    height: 6,
+    backgroundColor: colors.primaryDark,
   },
   dotInactive: {
-    width: 7,
-    height: 7,
-    backgroundColor: COLORS.gray200,
+    width: 6,
+    height: 6,
+    backgroundColor: colors.dotInactive,
   },
   list: { flex: 1 },
-  slidePage: {
-    overflow: 'hidden',
-  },
-  slideScroll: {
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-  },
-  iconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#ecfdf5',
+  slidePage: { overflow: 'hidden' },
+  slideGradient: {
+    height: 200,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
-    alignSelf: 'center',
+  },
+  iconHalo: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slideContent: {
+    padding: spacing.xl,
+    flex: 1,
   },
   title: {
     fontSize: 22,
-    fontWeight: '800',
-    color: COLORS.text,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: colors.textPrimary,
     textAlign: 'center',
-    marginBottom: 8,
-    lineHeight: 28,
+    marginBottom: spacing.sm,
   },
   subtitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: ACCENT,
+    ...typography.caption,
+    fontSize: 14,
+    color: colors.textSecondary,
     textAlign: 'center',
-    marginBottom: 12,
+    marginBottom: spacing.md,
+    lineHeight: 20,
   },
   body: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: COLORS.gray600,
+    ...typography.body,
+    color: colors.textSecondary,
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: spacing.base,
+    lineHeight: 20,
   },
   footnote: {
-    fontSize: 13,
-    color: '#9ca3af',
+    ...typography.caption,
+    color: colors.textTertiary,
     textAlign: 'center',
     fontStyle: 'italic',
   },
   alertMock: {
     flexDirection: 'row',
-    backgroundColor: COLORS.gray100,
-    borderRadius: 12,
+    backgroundColor: colors.backgroundSubtle,
+    borderRadius: radius.md,
     overflow: 'hidden',
     width: '100%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 3,
+    ...shadows.subtle,
   },
-  alertBorder: {
-    width: 4,
-    backgroundColor: COLORS.green,
-  },
-  alertContent: {
-    flex: 1,
-    padding: 14,
-  },
+  alertBorder: { width: 3, backgroundColor: colors.success },
+  alertContent: { flex: 1, padding: 14 },
   alertTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.text,
-    marginBottom: 4,
+    ...typography.caption,
+    fontWeight: '600',
+    marginBottom: spacing.xs,
   },
-  alertChange: {
-    fontSize: 14,
-    color: COLORS.text,
-    marginBottom: 2,
-  },
-  alertMeta: {
-    fontSize: 12,
-    color: COLORS.gray600,
-  },
-  pillRow: { gap: 10, width: '100%' },
+  alertChange: { ...typography.body },
+  alertMeta: { ...typography.caption, color: colors.textTertiary },
+  pillRow: { gap: spacing.md, width: '100%' },
   pill: {
-    backgroundColor: COLORS.gray100,
-    borderRadius: 20,
-    paddingVertical: 10,
+    backgroundColor: colors.inputBackground,
+    borderRadius: radius.xl,
+    paddingVertical: spacing.md,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: COLORS.gray200,
+    borderColor: colors.border,
   },
-  pillText: {
-    fontSize: 14,
-    color: COLORS.text,
-    textAlign: 'center',
-  },
-  healthRows: { width: '100%', gap: 10 },
+  pillText: { ...typography.body, textAlign: 'center' },
+  healthRows: { width: '100%', gap: spacing.md },
   healthRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.gray100,
-    borderRadius: 10,
-    padding: 12,
+    backgroundColor: colors.backgroundSubtle,
+    borderRadius: radius.md,
+    padding: spacing.md,
   },
   healthRowLeft: { flexDirection: 'row', alignItems: 'center' },
-  healthTicker: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  healthName: { fontSize: 12, color: COLORS.gray600, marginTop: 2 },
+  healthTicker: { ...typography.title, fontSize: 16 },
+  healthName: { ...typography.caption, color: colors.textTertiary, marginTop: 2 },
   referralCard: {
     width: '100%',
     borderWidth: 1,
-    borderColor: COLORS.gray200,
-    borderRadius: 12,
+    borderColor: colors.border,
+    borderRadius: radius.md,
     padding: 14,
-    marginBottom: 12,
+    marginBottom: spacing.md,
   },
   referralRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: spacing.sm,
   },
-  referralLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  referralLabel: { fontSize: 14, color: COLORS.text, fontWeight: '600' },
-  referralDiscount: { fontSize: 14, fontWeight: '800', color: COLORS.green },
+  referralLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1 },
+  referralLabel: { ...typography.body, fontWeight: '600' },
+  referralDiscount: { ...typography.body, fontWeight: '700', color: colors.success },
   referralDivider: {
     height: 1,
-    backgroundColor: COLORS.gray200,
-    marginVertical: 12,
+    backgroundColor: colors.borderLight,
+    marginVertical: spacing.md,
   },
   referralFine: {
-    fontSize: 12,
-    color: COLORS.gray600,
+    ...typography.caption,
     textAlign: 'center',
     lineHeight: 17,
     marginBottom: 14,
@@ -540,10 +525,10 @@ const styles = StyleSheet.create({
   codeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ecfdf5',
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
+    backgroundColor: colors.referralBg,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.md,
     width: '100%',
   },
   codeText: {
@@ -551,33 +536,31 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontSize: 18,
     fontWeight: '700',
-    color: ACCENT,
+    color: colors.primaryDark,
     letterSpacing: 1,
   },
   copyBtn: {
-    backgroundColor: ACCENT,
+    backgroundColor: colors.primaryDark,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
   },
-  copyBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
+  copyBtnText: { color: colors.white, fontWeight: '700', fontSize: 13 },
   footer: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.xl,
   },
   nextBtn: {
-    flexDirection: 'row',
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: colors.primaryDark,
     alignItems: 'center',
-    gap: 4,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
+    justifyContent: 'center',
+    marginTop: spacing.sm,
   },
   nextText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: ACCENT,
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.white,
   },
 });

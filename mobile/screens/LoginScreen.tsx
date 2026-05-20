@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -20,23 +19,36 @@ import type { AuthStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
+const INLINE_ERROR = {
+  color: '#ef4444',
+  fontSize: 13,
+  marginTop: 6,
+} as const;
+
 export function LoginScreen({ navigation }: Props) {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const onLogin = async () => {
+    setPasswordError(null);
+    setFormError(null);
+
     if (!email.trim() || !password) {
-      Alert.alert('Error', 'Enter email and password');
+      setFormError('Enter email and password');
       return;
     }
+
     setLoading(true);
     try {
       await login(email.trim().toLowerCase(), password);
     } catch {
-      Alert.alert('Login failed', 'Invalid email or password. Please try again.');
+      setPassword('');
+      setPasswordError('Incorrect email or password. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -68,7 +80,11 @@ export function LoginScreen({ navigation }: Props) {
           keyboardType="email-address"
           autoComplete="email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(text) => {
+            setEmail(text);
+            setPasswordError(null);
+            setFormError(null);
+          }}
         />
 
         <Text style={styles.label}>Password</Text>
@@ -80,23 +96,21 @@ export function LoginScreen({ navigation }: Props) {
             secureTextEntry={!showPassword}
             autoComplete="password"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(text) => {
+              setPassword(text);
+              setPasswordError(null);
+              setFormError(null);
+            }}
           />
           <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
             <Text style={styles.toggle}>{showPassword ? 'Hide' : 'Show'}</Text>
           </TouchableOpacity>
         </View>
+        {passwordError ? <Text style={styles.inlineError}>{passwordError}</Text> : null}
 
-        <TouchableOpacity
-          onPress={() =>
-            Alert.alert(
-              'Forgot password',
-              'Password reset is not available yet. Contact support if you need help.'
-            )
-          }
-        >
-          <Text style={styles.forgot}>Forgot password?</Text>
-        </TouchableOpacity>
+        <Text style={styles.forgot}>Forgot password? (coming soon)</Text>
+
+        {formError ? <Text style={styles.inlineError}>{formError}</Text> : null}
 
         <TouchableOpacity style={styles.btn} onPress={onLogin} disabled={loading}>
           {loading ? (
@@ -145,10 +159,10 @@ const styles = StyleSheet.create({
   passwordRow: { marginBottom: 4 },
   passwordInput: { marginBottom: 6 },
   toggle: { color: COLORS.primary, textAlign: 'right', fontWeight: '600', marginBottom: 8 },
+  inlineError: INLINE_ERROR,
   forgot: {
-    color: COLORS.primary,
+    color: COLORS.gray600,
     fontSize: 14,
-    fontWeight: '600',
     textAlign: 'right',
     marginBottom: 24,
   },

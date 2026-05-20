@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, TextStyle } from 'react-native';
 
-import { COLORS } from '../config';
+import { colors } from '../constants/theme';
 
 interface Props {
   text: string;
@@ -9,11 +9,11 @@ interface Props {
   highlightEnd: number;
   style?: TextStyle;
   highlightStyle?: TextStyle;
+  dimSurrounding?: boolean;
 }
 
 /**
- * Renders text with a yellow highlight on [highlightStart, highlightEnd).
- * Offsets are relative to the full displayed text string.
+ * Renders text with Google Docs–style yellow highlight on [highlightStart, highlightEnd).
  */
 export function HighlightedText({
   text,
@@ -21,6 +21,7 @@ export function HighlightedText({
   highlightEnd,
   style,
   highlightStyle,
+  dimSurrounding = false,
 }: Props) {
   const parts = useMemo(() => {
     const start = Math.max(0, Math.min(highlightStart, text.length));
@@ -40,7 +41,13 @@ export function HighlightedText({
       {parts.map((part, i) => (
         <Text
           key={i}
-          style={part.highlight ? [styles.highlight, highlightStyle] : undefined}
+          style={
+            part.highlight
+              ? [styles.highlight, highlightStyle]
+              : dimSurrounding
+                ? styles.dimmed
+                : undefined
+          }
         >
           {part.text}
         </Text>
@@ -51,6 +58,11 @@ export function HighlightedText({
 
 const styles = StyleSheet.create({
   highlight: {
-    backgroundColor: COLORS.highlight,
+    backgroundColor: colors.highlight,
+    borderRadius: 4,
+    paddingHorizontal: 2,
+  },
+  dimmed: {
+    opacity: 0.7,
   },
 });
