@@ -12,8 +12,7 @@ import type { CompanyProfile } from '../api/types';
 import { COLORS } from '../config';
 import { PressableScale } from '../components/ui/PressableScale';
 import { useTrial } from '../context/TrialContext';
-import type { HomeStackParamList, SearchStackParamList } from '../navigation/types';
-import { healthColor } from '../utils/format';
+import { healthColor, healthLabel, HEALTH_SCORE_DISCLAIMER } from '../utils/healthScore';
 
 type ProfileParams = { ticker: string };
 
@@ -64,6 +63,15 @@ export function CompanyProfileScreen({
   const history = [...profile.health_score_history].reverse();
   const maxScore = Math.max(...history.map((h) => h.score ?? 0), 100);
   const current = profile.current_health_score;
+  const insufficient = profile.health_score_insufficient_data;
+  const scoreColor = healthColor(current, profile.health_score_color);
+  const scoreLabel =
+    profile.health_score_label ?? (current != null ? healthLabel(current) : '—');
+  const disclaimer = profile.health_score_disclaimer || HEALTH_SCORE_DISCLAIMER;
+  const positiveSignals = profile.health_score_positive_signals ?? [];
+  const negativeSignals = profile.health_score_negative_signals ?? [];
+  const showBreakdown =
+    !insufficient && (positiveSignals.length > 0 || negativeSignals.length > 0);
   const trend =
     history.length >= 2 && (history[history.length - 1].score ?? 0) >= (history[0].score ?? 0)
       ? COLORS.green
@@ -80,26 +88,70 @@ export function CompanyProfileScreen({
       <Text style={styles.exchange}>CIK {profile.cik_number ?? '—'}</Text>
 
       <View style={styles.scoreCard}>
-        <Text style={[styles.bigScore, { color: healthColor(current) }]}>
+        <Text style={[styles.bigScore, { color: scoreColor }]}>
           {current != null ? Math.round(current) : '—'}
         </Text>
-        <Text style={styles.scoreLabel}>Health Score</Text>
-        <View style={styles.chart}>
-          {history.map((h, i) => (
-            <View key={i} style={styles.barWrap}>
-              <View
-                style={[
-                  styles.bar,
-                  {
-                    height: Math.max(4, ((h.score ?? 0) / maxScore) * 72),
-                    backgroundColor: trend,
-                  },
-                ]}
-              />
-            </View>
-          ))}
-        </View>
+        <Text style={[styles.scoreTierLabel, { color: scoreColor }]}>{scoreLabel}</Text>
+        <Text style={styles.scoreLabel}>
+          Structural health from official SEC disclosures
+        </Text>
+        <Text style={styles.scoreDisclaimer}>{disclaimer}</Text>
+        {!insufficient && history.length > 0 ? (
+          <View style={styles.chart}>
+            {history.map((h, i) => (
+              <View key={i} style={styles.barWrap}>
+                <View
+                  style={[
+                    styles.bar,
+                    {
+                      height: Math.max(4, ((h.score ?? 0) / maxScore) * 72),
+                      backgroundColor: trend,
+                    },
+                  ]}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
+
+      {insufficient ? (
+        <View style={styles.breakdownCard}>
+          <Text style={styles.breakdownTitle}>Health score</Text>
+          <Text style={styles.muted}>
+            Fewer than two filings are indexed for this company. The score will update as
+            more SEC filings are processed.
+          </Text>
+        </View>
+      ) : showBreakdown ? (
+        <View style={styles.breakdownCard}>
+          <Text style={styles.breakdownTitle}>What is driving this score</Text>
+          {positiveSignals.length > 0 ? (
+            <>
+              <Text style={styles.signalSectionTitle}>Positive signals</Text>
+              {positiveSignals.map((signal, index) => (
+                <View key={`pos-${index}`} style={styles.signalRow}>
+                  <View style={[styles.signalDot, { backgroundColor: COLORS.green }]} />
+                  <Text style={styles.signalText}>{signal}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
+          {negativeSignals.length > 0 ? (
+            <>
+              <Text style={[styles.signalSectionTitle, styles.signalSectionSpaced]}>
+                Negative signals
+              </Text>
+              {negativeSignals.map((signal, index) => (
+                <View key={`neg-${index}`} style={styles.signalRow}>
+                  <View style={[styles.signalDot, { backgroundColor: COLORS.red }]} />
+                  <Text style={styles.signalText}>{signal}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
+        </View>
+      ) : null}
 
       <Card
         title="Recent Alerts"
@@ -218,7 +270,7 @@ export function CompanyProfileScreen({
                     {item.filer_title ? ` · ${item.filer_title}` : ''}
                   </Text>
                   <Text style={styles.insiderAction}>
-                    {isBuy ? 'Bought' : 'Sold'}{' '}
+                    {isBuy ? 'Open market purchase' : 'Disposition reported'}{' '}
                     {item.total_value != null
                       ? `$${item.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
                       : '—'}
@@ -279,7 +331,9 @@ function Card({
   return (
     <View style={styles.card}>
       <TouchableOpacity onPress={onPress}>
-        <Text style={styles.cardTitle}>{title} {open ? '▼' : '▶'}</Text>
+        <Text style={styles.cardTitle}>
+          {title} {open ? '▼' : '▶'}
+        </Text>
       </TouchableOpacity>
       {open && <View style={{ marginTop: 8 }}>{children}</View>}
     </View>
@@ -292,17 +346,69 @@ const styles = StyleSheet.create({
   ticker: { fontSize: 28, fontWeight: '800' },
   name: { fontSize: 16, color: COLORS.gray600 },
   exchange: { fontSize: 13, color: COLORS.gray600, marginBottom: 16 },
-  scoreCard: { backgroundColor: COLORS.white, borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 12 },
+  scoreCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
   bigScore: { fontSize: 48, fontWeight: '800' },
-  scoreLabel: { color: COLORS.gray600, marginBottom: 12 },
+  scoreTierLabel: { fontSize: 22, fontWeight: '700', marginTop: 4 },
+  scoreLabel: {
+    color: COLORS.gray600,
+    marginTop: 4,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  scoreDisclaimer: {
+    color: COLORS.gray600,
+    marginTop: 8,
+    marginBottom: 12,
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
+    paddingHorizontal: 4,
+  },
+  breakdownCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+  },
+  breakdownTitle: { fontWeight: '700', fontSize: 16, marginBottom: 8 },
+  signalSectionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.gray600,
+    marginBottom: 8,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  signalSectionSpaced: { marginTop: 12 },
+  signalRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
+  signalDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginTop: 6,
+    marginRight: 10,
+  },
+  signalText: { flex: 1, fontSize: 14, color: COLORS.text, lineHeight: 20 },
   chart: { flexDirection: 'row', height: 80, width: '100%', alignItems: 'flex-end', gap: 4 },
   barWrap: { flex: 1, height: '100%', justifyContent: 'flex-end' },
   bar: { width: '100%', minHeight: 4, borderRadius: 2 },
   card: { backgroundColor: COLORS.white, borderRadius: 12, padding: 14, marginBottom: 10 },
   cardTitle: { fontWeight: '700', fontSize: 16 },
   listItem: { fontSize: 14, marginBottom: 8, color: COLORS.text },
-  muted: { color: COLORS.gray600 },
-  briefBtn: { backgroundColor: COLORS.primary, padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 8 },
+  muted: { color: COLORS.gray600, fontSize: 14, lineHeight: 20 },
+  briefBtn: {
+    backgroundColor: COLORS.primary,
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 8,
+  },
   briefBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 16 },
   askAiBtn: {
     backgroundColor: COLORS.primary,
@@ -327,6 +433,6 @@ const styles = StyleSheet.create({
   insiderDot: { width: 12, height: 12, borderRadius: 6, marginTop: 5, marginRight: 10 },
   insiderBody: { flex: 1 },
   insiderName: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  insiderAction: { fontSize: 20, fontWeight: '800', color: COLORS.text, marginTop: 4 },
+  insiderAction: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginTop: 4 },
   insiderDate: { fontSize: 12, color: COLORS.gray600, marginTop: 4 },
 });

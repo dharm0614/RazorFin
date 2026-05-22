@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import tempfile
+import time as time_module
 from dataclasses import dataclass, field
 from typing import Any, Final, Optional
 from uuid import UUID
@@ -21,7 +22,11 @@ from llama_parse import LlamaParse
 from sqlalchemy import delete, select, update
 from voyageai import Client as VoyageClient
 
-from backend.app.database import AsyncSessionLocal, engine
+from backend.app.database import (
+    DB_WRITE_BREATHING_SEC,
+    AsyncSessionLocal,
+    engine,
+)
 from backend.app.models import Chunk, Company, Filing
 from backend.app.pinecone_client import VECTOR_DIMENSION, ensure_embedding_index, get_index
 from backend.app.redis_client import FILING_PROCESSING_QUEUE, REDIS_URL
@@ -32,6 +37,8 @@ VOYAGE_MODEL: Final[str] = os.getenv("VOYAGE_MODEL", "voyage-finance-2")
 EMBEDDING_DIM: Final[int] = VECTOR_DIMENSION
 VOYAGE_BATCH_SIZE: Final[int] = int(os.getenv("VOYAGE_BATCH_SIZE", "3"))
 VOYAGE_BATCH_DELAY_SEC: Final[float] = float(os.getenv("VOYAGE_BATCH_DELAY_SEC", "21"))
+FAST_EMBED_BATCH_SIZE: Final[int] = 32
+FAST_EMBED_BATCH_DELAY_SEC: Final[float] = 0.5
 VOYAGE_EMBED_RETRIES: Final[int] = 5
 MIN_CHUNK_TOKENS: Final[int] = 400
 MAX_CHUNK_TOKENS: Final[int] = 600
@@ -200,6 +207,36 @@ class ChunkDraft:
 
 
 @dataclass
+class FilingStepTimings:
+    """Per-filing wall-clock seconds for pipeline profiling."""
+
+    efts_sec: float = 0.0
+    browse_edgar_sec: float = 0.0
+    primary_doc_sec: float = 0.0
+    parse_clean_sec: float = 0.0
+    postgres_filing_sec: float = 0.0
+    build_chunks_sec: float = 0.0
+    voyage_embed_sec: float = 0.0
+    pinecone_upsert_sec: float = 0.0
+    postgres_chunks_sec: float = 0.0
+    voyage_rate_limit_sleep_sec: float = 0.0
+
+    def total_sec(self) -> float:
+        return (
+            self.efts_sec
+            + self.browse_edgar_sec
+            + self.primary_doc_sec
+            + self.parse_clean_sec
+            + self.postgres_filing_sec
+            + self.build_chunks_sec
+            + self.voyage_embed_sec
+            + self.pinecone_upsert_sec
+            + self.postgres_chunks_sec
+            + self.voyage_rate_limit_sleep_sec
+        )
+
+
+@dataclass
 class ProcessingResult:
     filing_id: UUID
     ticker: str
@@ -210,6 +247,7 @@ class ProcessingResult:
     cleaned_text: str = ""
     success: bool = False
     error: Optional[str] = None
+    step_timings: Optional[FilingStepTimings] = None
 
 
 def _page_number(char_pos: int) -> int:
@@ -537,6 +575,7 @@ def _pinecone_metadata(filing: Filing, draft: ChunkDraft, chunk_id: UUID) -> dic
         "source_type": "filing",
         "filing_type": filing.filing_type or "",
         "fiscal_period": filing.fiscal_period or "",
+        "filed_at": filing.filed_at.isoformat() if filing.filed_at else "",
         "section_name": draft.section_name,
         "page_number": draft.page_number,
         "filing_id": str(filing.id),
@@ -555,16 +594,35 @@ async def _set_filing_status(filing_id: UUID, status: str) -> None:
             .values(processing_status=status)
         )
         await session.commit()
+    await asyncio.sleep(DB_WRITE_BREATHING_SEC)
 
 
-async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResult:
-    """Full pipeline for one filing (usable from arq worker or tests)."""
+async def process_filing_record(
+    filing_id: UUID,
+    ticker: str,
+    *,
+    cleaned_text: Optional[str] = None,
+    parse_method: str = "LlamaParse",
+    step_timings: Optional[FilingStepTimings] = None,
+    voyage_batch_size: Optional[int] = None,
+    voyage_batch_delay_sec: Optional[float] = None,
+) -> ProcessingResult:
+    """Full pipeline for one filing (usable from arq worker or tests).
+
+    When *cleaned_text* is provided (e.g. historical cheap-parse seed), LlamaParse is
+    skipped and the text is chunked directly. *parse_method* is logged for observability.
+    """
     result = ProcessingResult(filing_id=filing_id, ticker=ticker)
     llamaparse_key = os.getenv("LLAMAPARSE_API_KEY", "").strip()
     voyage_key = os.getenv("VOYAGE_API_KEY", "").strip()
 
-    if not llamaparse_key or not voyage_key:
-        result.error = "LLAMAPARSE_API_KEY and VOYAGE_API_KEY must be set"
+    if not voyage_key:
+        result.error = "VOYAGE_API_KEY must be set"
+        await _set_filing_status(filing_id, "failed")
+        return result
+
+    if cleaned_text is None and not llamaparse_key:
+        result.error = "LLAMAPARSE_API_KEY must be set (or pass cleaned_text)"
         await _set_filing_status(filing_id, "failed")
         return result
 
@@ -594,17 +652,32 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
             return result
 
         logger.info(
-            "Processing filing %s (%s) — %s chars raw text",
+            "Processing filing %s (%s) — parse method: %s — %s chars raw text",
             filing_id,
             ticker,
+            parse_method,
             len(filing.raw_text),
         )
 
-        cleaned_text = await parse_with_llamaparse(filing.raw_text, llamaparse_key)
-        result.cleaned_text = cleaned_text
-        logger.info("LlamaParse complete — %s chars cleaned text", len(cleaned_text))
+        if cleaned_text is not None:
+            parsed_text = cleaned_text
+            result.cleaned_text = parsed_text
+            logger.info(
+                "%s complete — %s chars cleaned text",
+                parse_method,
+                len(parsed_text),
+            )
+        else:
+            parsed_text = await parse_with_llamaparse(filing.raw_text, llamaparse_key)
+            result.cleaned_text = parsed_text
+            logger.info("LlamaParse complete — %s chars cleaned text", len(parsed_text))
 
+        cleaned_text = parsed_text
+
+        t_chunks = time_module.perf_counter()
         drafts = build_chunks(cleaned_text)
+        if step_timings is not None:
+            step_timings.build_chunks_sec = time_module.perf_counter() - t_chunks
         if not drafts:
             result.error = "No chunks produced from cleaned text"
             await _set_filing_status(filing_id, "failed")
@@ -616,6 +689,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
         async with AsyncSessionLocal() as session:
             await session.execute(delete(Chunk).where(Chunk.filing_id == filing_id))
             await session.commit()
+        await asyncio.sleep(DB_WRITE_BREATHING_SEC)
 
         ensure_embedding_index()
         index = get_index()
@@ -623,6 +697,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
         chunk_rows: list[tuple[UUID, ChunkDraft]] = []
 
         # Insert all chunk rows first
+        t_pg_chunks = time_module.perf_counter()
         async with AsyncSessionLocal() as session:
             for draft in drafts:
                 chunk = Chunk(
@@ -641,14 +716,31 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                 await session.flush()
                 chunk_rows.append((chunk.id, draft))
             await session.commit()
+        await asyncio.sleep(DB_WRITE_BREATHING_SEC)
+        if step_timings is not None:
+            step_timings.postgres_chunks_sec = time_module.perf_counter() - t_pg_chunks
 
         result.chunks_created = len(chunk_rows)
 
-        for batch_start in range(0, len(chunk_rows), VOYAGE_BATCH_SIZE):
-            batch_rows = chunk_rows[batch_start : batch_start + VOYAGE_BATCH_SIZE]
+        batch_size = (
+            voyage_batch_size if voyage_batch_size is not None else VOYAGE_BATCH_SIZE
+        )
+        batch_delay = (
+            voyage_batch_delay_sec
+            if voyage_batch_delay_sec is not None
+            else VOYAGE_BATCH_DELAY_SEC
+        )
+
+        for batch_start in range(0, len(chunk_rows), batch_size):
+            batch_rows = chunk_rows[batch_start : batch_start + batch_size]
             batch_texts = [draft.raw_text for _, draft in batch_rows]
             try:
+                t_voyage = time_module.perf_counter()
                 embeddings = await _embed_batch_with_retry(batch_texts, voyage_key)
+                if step_timings is not None:
+                    step_timings.voyage_embed_sec += (
+                        time_module.perf_counter() - t_voyage
+                    )
             except Exception as exc:
                 logger.error(
                     "Embedding batch failed at index %s: %s",
@@ -668,10 +760,16 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                 )
 
             try:
+                t_pinecone = time_module.perf_counter()
                 index.upsert(vectors=vectors)
+                if step_timings is not None:
+                    step_timings.pinecone_upsert_sec += (
+                        time_module.perf_counter() - t_pinecone
+                    )
             except Exception as exc:
                 logger.error("Pinecone upsert failed: %s", exc)
                 continue
+            await asyncio.sleep(DB_WRITE_BREATHING_SEC)
 
             async with AsyncSessionLocal() as session:
                 for chunk_id, _ in batch_rows:
@@ -681,13 +779,16 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                         .values(embedding_stored=True)
                     )
                 await session.commit()
+            await asyncio.sleep(DB_WRITE_BREATHING_SEC)
 
             stored_vectors += len(batch_rows)
 
-            if batch_start + VOYAGE_BATCH_SIZE < len(chunk_rows):
-                await asyncio.sleep(VOYAGE_BATCH_DELAY_SEC)
+            if batch_start + batch_size < len(chunk_rows):
+                await asyncio.sleep(batch_delay)
+                if step_timings is not None:
+                    step_timings.voyage_rate_limit_sleep_sec += batch_delay
 
-            processed = min(batch_start + VOYAGE_BATCH_SIZE, len(chunk_rows))
+            processed = min(batch_start + batch_size, len(chunk_rows))
             if processed % LOG_EVERY_N_CHUNKS == 0 or processed == len(chunk_rows):
                 logger.info(
                     "Progress: %s / %s chunks embedded and stored",
@@ -718,6 +819,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
                         .values(last_filing_date=filing.filed_at)
                     )
                 await session.commit()
+            await asyncio.sleep(DB_WRITE_BREATHING_SEC)
 
             try:
                 from backend.app.health_scores import calculate_health_score
@@ -744,6 +846,7 @@ async def process_filing_record(filing_id: UUID, ticker: str) -> ProcessingResul
             )
             await _set_filing_status(filing_id, "failed")
 
+        result.step_timings = step_timings
         logger.info(
             "Filing %s %s — %s chunks, %s vectors stored",
             filing_id,

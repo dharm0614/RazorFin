@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
-from backend.app.health_scores import get_health_score_color
+from backend.app.health_scores import get_health_score_color, get_health_score_label
 from backend.app.api.insider_routes import InsiderTransactionItem, _to_item
 from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
 from backend.app.redis_client import FILING_PROCESSING_QUEUE
@@ -33,6 +33,7 @@ class HoldingResponse(BaseModel):
     market_value: Optional[float]
     last_updated: Optional[datetime]
     health_score: Optional[float]
+    health_score_label: Optional[str]
     health_score_color: Optional[str]
     unread_alert_count: int
     build_status: Optional[str]
@@ -133,6 +134,9 @@ async def get_portfolio_holdings(
     for holding in holdings:
         company = companies.get(holding.ticker)
         score = company.current_health_score if company else None
+        label = None
+        if company and score is not None:
+            label = company.health_score_label or get_health_score_label(score)
         responses.append(
             HoldingResponse(
                 ticker=holding.ticker,
@@ -141,6 +145,7 @@ async def get_portfolio_holdings(
                 market_value=holding.market_value,
                 last_updated=holding.last_updated,
                 health_score=score,
+                health_score_label=label,
                 health_score_color=get_health_score_color(score) if score is not None else None,
                 unread_alert_count=unread_map.get(holding.ticker, 0),
                 build_status=company.build_status if company else None,

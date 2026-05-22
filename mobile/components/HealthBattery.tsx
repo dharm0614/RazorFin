@@ -6,7 +6,8 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
-import { colors, healthColor, typography } from '../constants/theme';
+import { colors, typography } from '../constants/theme';
+import { healthColor, healthLabel } from '../utils/healthScore';
 
 const SHELL_W = 24;
 const SHELL_H = 36;
@@ -15,11 +16,14 @@ const NUB_H = 4;
 
 interface Props {
   score: number;
+  label?: string | null;
+  colorToken?: string | null;
 }
 
-export function HealthBattery({ score }: Props) {
+export function HealthBattery({ score, label, colorToken }: Props) {
   const clamped = Math.max(0, Math.min(100, score));
-  const fillColor = healthColor(clamped);
+  const fillColor = healthColor(clamped, colorToken);
+  const displayLabel = label?.trim() || healthLabel(clamped);
   const fillHeight = useSharedValue(0);
 
   useEffect(() => {
@@ -40,14 +44,13 @@ export function HealthBattery({ score }: Props) {
       <View style={[styles.nub, { borderColor: fillColor }]} />
       <View style={[styles.shell, { borderColor: fillColor }]}>
         <Animated.View
-          style={[
-            styles.fill,
-            { backgroundColor: fillColor },
-            fillStyle,
-          ]}
+          style={[styles.fill, { backgroundColor: fillColor }, fillStyle]}
         />
       </View>
       <Text style={[styles.score, { color: fillColor }]}>{Math.round(clamped)}</Text>
+      <Text style={[styles.label, { color: fillColor }]} numberOfLines={1}>
+        {displayLabel}
+      </Text>
     </View>
   );
 }
@@ -55,7 +58,7 @@ export function HealthBattery({ score }: Props) {
 const styles = StyleSheet.create({
   wrap: {
     alignItems: 'center',
-    width: 32,
+    width: 56,
   },
   nub: {
     width: NUB_W,
@@ -87,5 +90,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     marginTop: 4,
+  },
+  label: {
+    ...typography.micro,
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 2,
+    textAlign: 'center',
   },
 });

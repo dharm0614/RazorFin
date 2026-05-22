@@ -21,6 +21,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { TAGLINE } from '../config';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import { HealthBattery } from './HealthBattery';
+import { HEALTH_SCORE_DISCLAIMER } from '../utils/healthScore';
 import { PressableScale } from './ui/PressableScale';
 import { hapticMedium } from '../utils/haptics';
 
@@ -171,6 +172,7 @@ function Slide4({ width, height }: { width: number; height: number }) {
           <HealthBattery score={34} />
         </View>
       </View>
+      <Text style={styles.healthDisclaimer}>{HEALTH_SCORE_DISCLAIMER}</Text>
     </SlideShell>
   );
 }
@@ -494,6 +496,13 @@ const styles = StyleSheet.create({
   healthRowLeft: { flexDirection: 'row', alignItems: 'center' },
   healthTicker: { ...typography.title, fontSize: 16 },
   healthName: { ...typography.caption, color: colors.textTertiary, marginTop: 2 },
+  healthDisclaimer: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    marginTop: spacing.md,
+    lineHeight: 16,
+    fontSize: 11,
+  },
   referralCard: {
     width: '100%',
     borderWidth: 1,

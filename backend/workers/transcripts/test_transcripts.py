@@ -49,11 +49,9 @@ async def run_tests() -> int:
     if urls:
         import httpx
 
-        from backend.workers.transcripts.scraper import USER_AGENT, _fetch_html
+        from backend.workers.transcripts.scraper import _fetch_html
 
-        async with httpx.AsyncClient(
-            headers={"User-Agent": USER_AGENT}, timeout=60.0
-        ) as client:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
             html = await _fetch_html(client, urls[0])
         data = scrape_transcript(urls[0], TEST_TICKER, html=html)
 

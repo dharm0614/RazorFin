@@ -18,6 +18,18 @@ export interface MeResponse {
   created_at: string;
 }
 
+export interface ApplyReferralResponse {
+  applied_discount_percentage?: number;
+  platinum_access_granted?: boolean;
+  skip_card_entry?: boolean;
+  plan_type?: string;
+  subscription_status?: string;
+  message?: string;
+  referral_created?: boolean;
+  discount_applied?: boolean;
+  discount_percentage?: number;
+}
+
 export interface RegisterPayload {
   email: string;
   password: string;
@@ -37,6 +49,7 @@ export interface Holding {
   market_value: number | null;
   last_updated: string | null;
   health_score: number | null;
+  health_score_label: string | null;
   health_score_color: string | null;
   unread_alert_count: number;
   build_status: string | null;
@@ -108,7 +121,12 @@ export interface CompanyProfile {
   build_status: string;
   last_filing_date: string | null;
   current_health_score: number | null;
+  health_score_label: string | null;
   health_score_color: string | null;
+  health_score_disclaimer: string;
+  health_score_insufficient_data: boolean;
+  health_score_positive_signals: string[];
+  health_score_negative_signals: string[];
   health_score_history: {
     score: number | null;
     previous_score: number | null;

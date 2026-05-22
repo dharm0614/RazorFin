@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL } from '../config';
 import { navigateToLogin } from '../navigation/navigationRef';
 import type {
+  ApplyReferralResponse,
   AddCompanyResponse,
   AlertDetail,
   AlertListResponse,
@@ -190,8 +191,10 @@ export const user = {
     return data;
   },
 
-  async applyReferral(referralCode: string): Promise<{ applied_discount_percentage: number }> {
-    const { data } = await api.post('/user/referral', { referral_code: referralCode });
+  async applyReferral(referralCode: string): Promise<ApplyReferralResponse> {
+    const { data } = await api.post<ApplyReferralResponse>('/user/referral', {
+      referral_code: referralCode,
+    });
     return data;
   },
 };
@@ -216,6 +219,13 @@ export const plaid = {
 };
 
 export const subscriptions = {
+  async applyReferral(referralCode: string): Promise<ApplyReferralResponse> {
+    const { data } = await api.post<ApplyReferralResponse>('/subscriptions/apply-referral', {
+      referral_code: referralCode,
+    });
+    return data;
+  },
+
   async create(
     planType: 'gold' | 'platinum',
     stripePaymentMethodId?: string,

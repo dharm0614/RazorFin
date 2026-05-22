@@ -1,15 +1,13 @@
 """
-Earnings calendar sync and daily new-transcript checks (arq worker).
+Earnings calendar sync and daily new-transcript checks via SEC EDGAR 8-K filings.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import httpx
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import select, update
@@ -19,34 +17,40 @@ from backend.app.models import Company, Transcript
 from backend.app.redis_client import REDIS_URL
 from backend.workers.transcripts.processor import process_transcript
 from backend.workers.transcripts.scraper import (
-    REQUEST_DELAY_SEC,
+    EdgarClient,
+    find_earnings_8k_filings,
     scrape_latest_transcript,
-    scrape_transcript,
-    _fetch_html,
 )
 
 logger = logging.getLogger(__name__)
 
-YAHOO_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
-USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-)
+EARNINGS_LOOKBACK_DAYS = 90
+NEXT_EARNINGS_ESTIMATE_DAYS = 90
 
 
 async def fetch_earnings_calendar(tickers: list[str] | None = None) -> int:
     """
-    Pull upcoming earnings dates from Yahoo Finance and store on companies table.
-    Returns number of companies updated.
+    Set companies.expected_earnings_date from recent EDGAR 8-K earnings filings.
+
+    Uses the most recent earnings-related 8-K filing date plus an estimated
+    days-until-next-report for companies with a fresh 8-K; otherwise leaves unchanged.
     """
     async with AsyncSessionLocal() as session:
         if tickers:
             result = await session.execute(
-                select(Company).where(Company.ticker.in_([t.upper() for t in tickers]))
+                select(Company).where(
+                    Company.ticker.in_([t.upper() for t in tickers]),
+                    Company.cik_number.isnot(None),
+                    Company.company_name.isnot(None),
+                )
             )
         else:
             result = await session.execute(
-                select(Company).where(~Company.ticker.like("CIK%"))
+                select(Company).where(
+                    ~Company.ticker.like("CIK%"),
+                    Company.cik_number.isnot(None),
+                    Company.company_name.isnot(None),
+                )
             )
         companies = list(result.scalars().all())
 
@@ -54,54 +58,58 @@ async def fetch_earnings_calendar(tickers: list[str] | None = None) -> int:
         return 0
 
     updated = 0
-    batch_size = 50
-    async with httpx.AsyncClient(
-        headers={"User-Agent": USER_AGENT},
-        timeout=30.0,
-    ) as client:
-        for i in range(0, len(companies), batch_size):
-            batch = companies[i : i + batch_size]
-            symbols = ",".join(c.ticker for c in batch)
-            try:
-                response = await client.get(
-                    YAHOO_QUOTE_URL,
-                    params={"symbols": symbols, "fields": "earningsTimestamp"},
-                )
-                response.raise_for_status()
-                payload = response.json()
-                quotes = (
-                    payload.get("quoteResponse", {}).get("result", []) or []
-                )
-                by_symbol = {q.get("symbol", "").upper(): q for q in quotes}
-            except Exception as exc:
-                logger.error("Yahoo earnings fetch failed: %s", exc)
-                continue
+    now = datetime.now(timezone.utc)
+    recent_cutoff = now - timedelta(days=EARNINGS_LOOKBACK_DAYS)
 
-            async with AsyncSessionLocal() as session:
-                for company in batch:
-                    quote = by_symbol.get(company.ticker)
-                    if not quote:
-                        continue
-                    ts = quote.get("earningsTimestamp")
-                    if not ts:
-                        continue
-                    earnings_dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    async with EdgarClient() as client:
+        for company in companies:
+            try:
+                filings = await find_earnings_8k_filings(
+                    client,
+                    company_name=company.company_name or company.ticker,
+                    cik=company.cik_number or "",
+                )
+                if not filings:
+                    continue
+
+                latest = filings[0]
+                if not latest.filed_at or latest.filed_at < recent_cutoff:
+                    continue
+
+                # Recent earnings 8-K → expected date for daily transcript check
+                if latest.filed_at >= now - timedelta(days=14):
+                    expected = latest.filed_at
+                else:
+                    expected = latest.filed_at + timedelta(
+                        days=NEXT_EARNINGS_ESTIMATE_DAYS
+                    )
+
+                async with AsyncSessionLocal() as session:
                     await session.execute(
                         update(Company)
                         .where(Company.id == company.id)
-                        .values(expected_earnings_date=earnings_dt)
+                        .values(expected_earnings_date=expected)
                     )
-                    updated += 1
-                await session.commit()
-            await asyncio.sleep(0.5)
+                    await session.commit()
+                updated += 1
+            except Exception as exc:
+                logger.error(
+                    "EDGAR earnings calendar failed for %s: %s",
+                    company.ticker,
+                    exc,
+                )
 
-    logger.info("Updated expected_earnings_date for %s companies", updated)
+    logger.info(
+        "Updated expected_earnings_date from EDGAR for %s companies",
+        updated,
+    )
     return updated
 
 
 async def check_for_new_transcripts(ctx: dict[str, Any] | None = None) -> dict[str, Any]:
     """
-    For companies with earnings in the last 3 days, scrape latest Motley Fool transcript.
+    For companies with expected_earnings_date in the last 3 days, scrape latest
+    EDGAR EX-99 exhibit transcript and embed.
     """
     _ = ctx
     now = datetime.now(timezone.utc)
@@ -114,6 +122,7 @@ async def check_for_new_transcripts(ctx: dict[str, Any] | None = None) -> dict[s
                 Company.expected_earnings_date.is_not(None),
                 Company.expected_earnings_date >= window_start,
                 Company.expected_earnings_date <= now + timedelta(days=1),
+                Company.cik_number.isnot(None),
             )
         )
         companies = list(result.scalars().all())
@@ -122,7 +131,11 @@ async def check_for_new_transcripts(ctx: dict[str, Any] | None = None) -> dict[s
 
     for company in companies:
         try:
-            data = await scrape_latest_transcript(company.ticker)
+            data = await scrape_latest_transcript(
+                company.ticker,
+                company_name=company.company_name or company.ticker,
+                cik=company.cik_number or "",
+            )
             if not data:
                 continue
             summary["scraped"] += 1
@@ -139,17 +152,15 @@ async def check_for_new_transcripts(ctx: dict[str, Any] | None = None) -> dict[s
             proc = await process_transcript(transcript.id, data=data)
             if proc.get("success"):
                 summary["processed"] += 1
-            await asyncio.sleep(REQUEST_DELAY_SEC)
         except Exception as exc:
             summary["errors"] += 1
             logger.error("check_for_new_transcripts %s: %s", company.ticker, exc)
 
-    logger.info("Daily transcript check complete: %s", summary)
+    logger.info("Daily EDGAR transcript check complete: %s", summary)
     return summary
 
 
 async def fetch_earnings_calendar_job(ctx: dict[str, Any]) -> int:
-    """arq cron job wrapper for earnings calendar sync."""
     _ = ctx
     return await fetch_earnings_calendar()
 

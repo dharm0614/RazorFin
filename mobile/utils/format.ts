@@ -35,9 +35,4 @@ export function timeOfDayGreeting(): string {
   return 'Good evening';
 }
 
-export function healthColor(score: number | null): string {
-  if (score == null) return '#999';
-  if (score > 70) return '#22c55e';
-  if (score >= 50) return '#eab308';
-  return '#ef4444';
-}
+export { healthColor, healthLabel } from './healthScore';

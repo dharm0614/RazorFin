@@ -3,7 +3,8 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { StockPriceData } from '../api/stockPrices';
-import { colors, healthColor, radius, shadows, spacing, typography } from '../constants/theme';
+import { colors, radius, shadows, spacing, typography } from '../constants/theme';
+import { healthColor } from '../utils/healthScore';
 import { PressableScale } from './ui/PressableScale';
 import { HealthBattery } from './HealthBattery';
 
@@ -11,6 +12,8 @@ export interface CompanyCardData {
   ticker: string;
   company_name: string | null;
   health_score: number | null;
+  health_score_label?: string | null;
+  health_score_color?: string | null;
   build_status?: string | null;
 }
 
@@ -24,7 +27,10 @@ interface Props {
 export function CompanyCard({ item, onPress, stock, priceLoading = false }: Props) {
   const isBuilding = item.build_status === 'building';
   const score = item.health_score ?? 0;
-  const accent = item.health_score != null ? healthColor(score) : colors.border;
+  const accent =
+    item.health_score != null
+      ? healthColor(score, item.health_score_color)
+      : colors.border;
 
   return (
     <PressableScale
@@ -68,7 +74,11 @@ export function CompanyCard({ item, onPress, stock, priceLoading = false }: Prop
         )}
       </View>
       {item.health_score != null ? (
-        <HealthBattery score={score} />
+        <HealthBattery
+          score={score}
+          label={item.health_score_label}
+          colorToken={item.health_score_color}
+        />
       ) : (
         <View style={styles.batteryPlaceholder} />
       )}
@@ -127,5 +137,5 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontWeight: '600',
   },
-  batteryPlaceholder: { width: 32 },
+  batteryPlaceholder: { width: 56 },
 });

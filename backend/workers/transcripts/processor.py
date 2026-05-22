@@ -180,6 +180,9 @@ def _pinecone_metadata(
 async def process_transcript(
     transcript_id: UUID,
     data: Optional[TranscriptData] = None,
+    *,
+    voyage_batch_size: Optional[int] = None,
+    voyage_batch_delay_sec: Optional[float] = None,
 ) -> dict[str, Any]:
     """
     Full transcript processing pipeline: chunk → embed → Pinecone → PostgreSQL.
@@ -204,6 +207,9 @@ async def process_transcript(
             return result
 
         if data is None:
+            turns: list[dict[str, str]] = []
+            if transcript.speaker_turns and isinstance(transcript.speaker_turns, list):
+                turns = transcript.speaker_turns
             data = TranscriptData(
                 ticker=transcript.ticker,
                 company_name=transcript.company_name or transcript.ticker,
@@ -216,6 +222,8 @@ async def process_transcript(
                 qa_section=transcript.qa_section or "",
                 source=transcript.source,
                 source_url=transcript.source_url or "",
+                accession_number=transcript.accession_number or "",
+                speaker_turns=turns,
             )
 
         await session.execute(
@@ -282,8 +290,17 @@ async def process_transcript(
         )
         assert transcript is not None
 
-        for batch_start in range(0, len(chunk_rows), VOYAGE_BATCH_SIZE):
-            batch = chunk_rows[batch_start : batch_start + VOYAGE_BATCH_SIZE]
+        batch_size = (
+            voyage_batch_size if voyage_batch_size is not None else VOYAGE_BATCH_SIZE
+        )
+        batch_delay = (
+            voyage_batch_delay_sec
+            if voyage_batch_delay_sec is not None
+            else VOYAGE_BATCH_DELAY_SEC
+        )
+
+        for batch_start in range(0, len(chunk_rows), batch_size):
+            batch = chunk_rows[batch_start : batch_start + batch_size]
             texts = [d.raw_text for _, d in batch]
             try:
                 embeddings = await _embed_batch_with_retry(texts, voyage_key)
@@ -319,8 +336,8 @@ async def process_transcript(
                 await inner.commit()
 
             stored += len(batch)
-            if batch_start + VOYAGE_BATCH_SIZE < len(chunk_rows):
-                await asyncio.sleep(VOYAGE_BATCH_DELAY_SEC)
+            if batch_start + batch_size < len(chunk_rows):
+                await asyncio.sleep(batch_delay)
 
     result["vectors_stored"] = stored
     result["success"] = stored == len(chunk_rows) and stored > 0

@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.auth import get_current_user
 from backend.app.credits_service import reset_gold_credits, sync_user_subscription_status
 from backend.app.database import get_db
-from backend.app.models import Referral, Subscription, User
+from backend.app.models import Referral, ReferralCode, Subscription, User
 from config import get_settings, settings
 
 logger = logging.getLogger(__name__)
@@ -124,11 +124,84 @@ async def _get_or_create_subscription_row(
     return sub
 
 
+async def _lookup_promo_code(
+    session: AsyncSession, referral_code: str
+) -> ReferralCode | None:
+    trimmed = referral_code.strip()
+    if not trimmed:
+        return None
+    promo = await session.scalar(
+        select(ReferralCode).where(ReferralCode.code == trimmed)
+    )
+    if promo is None:
+        promo = await session.scalar(
+            select(ReferralCode).where(
+                func.upper(ReferralCode.code) == trimmed.upper()
+            )
+        )
+    return promo
+
+
+def _promo_code_is_valid(promo: ReferralCode) -> None:
+    now = datetime.now(timezone.utc)
+    if promo.expires_at and promo.expires_at < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Referral code has expired",
+        )
+    if promo.max_uses is not None and promo.use_count >= promo.max_uses:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Referral code has reached its usage limit",
+        )
+
+
+async def _grant_platinum_promo(
+    session: AsyncSession, user: User, promo: ReferralCode
+) -> dict[str, Any]:
+    _promo_code_is_valid(promo)
+    existing = await session.scalar(
+        select(Subscription).where(
+            Subscription.user_id == user.id,
+            Subscription.promo.is_(True),
+            Subscription.plan_type == "platinum",
+            Subscription.status == "active",
+        )
+    )
+    if existing:
+        return {
+            "platinum_access_granted": True,
+            "skip_card_entry": True,
+            "plan_type": "platinum",
+            "subscription_status": "active",
+            "message": "Full Platinum access activated. Welcome to RazorFin.",
+        }
+    sub_row = await _get_or_create_subscription_row(session, user)
+    sub_row.plan_type = "platinum"
+    sub_row.status = "active"
+    sub_row.amount = 0.0
+    sub_row.promo = True
+    sub_row.discount_percentage = promo.discount_percent
+    sub_row.stripe_subscription_id = None
+    sub_row.trial_end = None
+    sub_row.current_period_end = None
+    await sync_user_subscription_status(session, user, "active")
+    promo.use_count += 1
+    await session.commit()
+    return {
+        "platinum_access_granted": True,
+        "skip_card_entry": True,
+        "plan_type": "platinum",
+        "subscription_status": "active",
+        "message": "Full Platinum access activated. Welcome to RazorFin.",
+    }
+
+
 async def _lookup_referrer(
     session: AsyncSession, referral_code: str
 ) -> User | None:
     return await session.scalar(
-        select(User).where(User.referral_code == referral_code.upper())
+        select(User).where(User.referral_code == referral_code.strip().upper())
     )
 
 
@@ -201,6 +274,17 @@ async def create_subscription(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Payment method error: {exc.user_message or str(exc)}",
             ) from exc
+
+    if body.referral_code:
+        promo = await _lookup_promo_code(db, body.referral_code)
+        if promo is not None and promo.is_free and promo.gives_platinum:
+            result = await _grant_platinum_promo(db, user, promo)
+            return CreateSubscriptionResponse(
+                subscription_id="promo",
+                trial_end=None,
+                status=result["subscription_status"],
+                client_secret=None,
+            )
 
     coupon_id: str | None = None
     referrer: User | None = None
@@ -341,6 +425,15 @@ async def apply_referral_for_user(
     referral_code: str,
 ) -> dict[str, Any]:
     """Apply a referral code for an authenticated user."""
+    promo = await _lookup_promo_code(db, referral_code)
+    if promo is not None:
+        if promo.is_free and promo.gives_platinum:
+            return await _grant_platinum_promo(db, user, promo)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This referral code cannot be applied here",
+        )
+
     referrer = await _lookup_referrer(db, referral_code)
     if referrer is None:
         raise HTTPException(

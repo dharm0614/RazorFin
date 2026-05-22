@@ -37,10 +37,20 @@ def _to_asyncpg_url(url: str) -> str:
 
 ASYNC_DATABASE_URL = _to_asyncpg_url(DATABASE_URL)
 
+# Shared pool limits (per process). With 2 parallel seed shards: up to ~30 connections
+# (2 × (pool_size + max_overflow)) vs 4 shards × 30 previously overloading Postgres.
+DB_POOL_SIZE = 5
+DB_MAX_OVERFLOW = 10
+DB_POOL_TIMEOUT = 30
+DB_POOL_RECYCLE = 1800
+DB_WRITE_BREATHING_SEC = 0.5
+
 engine: AsyncEngine = create_async_engine(
     ASYNC_DATABASE_URL,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=DB_POOL_SIZE,
+    max_overflow=DB_MAX_OVERFLOW,
+    pool_timeout=DB_POOL_TIMEOUT,
+    pool_recycle=DB_POOL_RECYCLE,
     pool_pre_ping=True,
     echo=False,
 )

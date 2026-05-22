@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     voyage_api_key: str = Field(alias="VOYAGE_API_KEY")
     voyage_model: str = Field(default="voyage-finance-2", alias="VOYAGE_MODEL")
 
+    # Financial Modeling Prep
+    fmp_api_key: str | None = Field(default=None, alias="FMP_API_KEY")
+
     # Stripe
     stripe_secret_key: str = Field(alias="STRIPE_SECRET_KEY")
     stripe_publishable_key: str = Field(alias="STRIPE_PUBLISHABLE_KEY")

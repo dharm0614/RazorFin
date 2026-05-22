@@ -54,12 +54,56 @@ async def ensure_schema_updates() -> None:
         "UPDATE chunks SET source_type = 'filing' WHERE source_type IS NULL",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS expected_earnings_date TIMESTAMPTZ",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS current_health_score DOUBLE PRECISION",
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS health_score_label VARCHAR(32)",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS health_label VARCHAR(32)",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS breakdown JSONB",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_scores JSONB",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS composite_score DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS score_label VARCHAR(32)",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS score_color VARCHAR(16)",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_risk_factors DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_audit DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_guidance DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_insider DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS component_cash DOUBLE PRECISION",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS positive_signals JSONB",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS negative_signals JSONB",
+        "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS insufficient_data BOOLEAN DEFAULT FALSE",
+        "UPDATE health_scores SET composite_score = score WHERE composite_score IS NULL AND score IS NOT NULL",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_token VARCHAR(128)",
         "UPDATE users SET email_verified = TRUE WHERE first_name IS NULL",
+        "ALTER TABLE transcripts ADD COLUMN IF NOT EXISTS accession_number VARCHAR(64)",
+        "ALTER TABLE transcripts ADD COLUMN IF NOT EXISTS speaker_turns JSONB",
+        """
+        CREATE TABLE IF NOT EXISTS referral_codes (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            code VARCHAR(64) NOT NULL UNIQUE,
+            code_type VARCHAR(32) NOT NULL DEFAULT 'standard',
+            gives_platinum BOOLEAN NOT NULL DEFAULT FALSE,
+            is_free BOOLEAN NOT NULL DEFAULT FALSE,
+            discount_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
+            max_uses INTEGER,
+            expires_at TIMESTAMPTZ,
+            use_count INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_referral_codes_code ON referral_codes (code)",
+        "ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS amount DOUBLE PRECISION DEFAULT 0",
+        "ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS promo BOOLEAN DEFAULT FALSE",
+        """
+        INSERT INTO referral_codes (
+            id, code, code_type, gives_platinum, is_free, discount_percent, max_uses, expires_at, use_count
+        )
+        SELECT gen_random_uuid(), 'DharmCreator06!4', 'creator', TRUE, TRUE, 100, NULL, NULL, 0
+        WHERE NOT EXISTS (
+            SELECT 1 FROM referral_codes WHERE code = 'DharmCreator06!4'
+        )
+        """,
     ]
     async with engine.begin() as conn:
         for stmt in statements:
@@ -82,6 +126,7 @@ async def create_tables() -> list[str]:
         Holding,
         Portfolio,
         Referral,
+        ReferralCode,
         InsiderTransaction,
         Subscription,
         Transcript,

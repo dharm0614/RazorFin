@@ -1,16 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { user as userApi } from '../api/client';
 import { colors, radius, spacing } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
+import { navigationRef } from '../navigation/navigationRef';
 import { PressableScale } from './ui/PressableScale';
 
 export type TrialPlan = 'gold' | 'platinum';
@@ -33,6 +40,45 @@ export function TrialBottomSheet({
   onDismiss,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { refreshUser } = useAuth();
+  const { completeTrialAndResume } = useTrial();
+  const [referralInput, setReferralInput] = useState('');
+  const [applyingCode, setApplyingCode] = useState(false);
+
+  const onStartTrialPress = async () => {
+    const code = referralInput.trim();
+    if (code) {
+      setApplyingCode(true);
+      try {
+        const result = await userApi.applyReferral(code);
+        if (result.platinum_access_granted && result.skip_card_entry) {
+          onDismiss();
+          await afterSubscriptionActivated(refreshUser, completeTrialAndResume);
+          if (navigationRef.isReady()) {
+            navigationRef.reset({
+              index: 0,
+              routes: [{ name: 'Main' }],
+            });
+          }
+          Alert.alert(
+            'Full Platinum access activated',
+            'Welcome to RazorFin.'
+          );
+          return;
+        }
+      } catch {
+        Alert.alert(
+          'Invalid code',
+          'That referral code could not be applied. Check the code and try again.'
+        );
+        setApplyingCode(false);
+        return;
+      } finally {
+        setApplyingCode(false);
+      }
+    }
+    onStartTrial();
+  };
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
@@ -72,8 +118,26 @@ export function TrialBottomSheet({
             />
           </View>
 
-          <PressableScale style={styles.cta} onPress={onStartTrial}>
-            <Text style={styles.ctaText}>Start Free Trial</Text>
+          <TextInput
+            style={styles.referralInput}
+            value={referralInput}
+            onChangeText={setReferralInput}
+            placeholder="Referral or creator code (optional)"
+            placeholderTextColor={colors.textTertiary}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <PressableScale
+            style={styles.cta}
+            onPress={onStartTrialPress}
+            disabled={applyingCode}
+          >
+            {applyingCode ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Text style={styles.ctaText}>Start Free Trial</Text>
+            )}
           </PressableScale>
 
           <Text style={styles.disclaimer}>
@@ -197,6 +261,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textTertiary,
     marginLeft: 2,
+  },
+  referralInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    fontSize: 15,
+    color: colors.textPrimary,
+    marginBottom: spacing.md,
+    backgroundColor: colors.inputBackground,
   },
   cta: {
     height: 52,

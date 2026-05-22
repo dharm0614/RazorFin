@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
-from backend.app.health_scores import get_health_score_color
+from backend.app.health_scores import (
+    HEALTH_SCORE_DISCLAIMER,
+    get_health_score_color,
+    get_health_score_label,
+)
 from backend.app.models import (
     Alert,
     Chunk,
@@ -84,7 +88,12 @@ class CompanyProfileResponse(BaseModel):
     build_status: str
     last_filing_date: Optional[datetime]
     current_health_score: Optional[float]
+    health_score_label: Optional[str]
     health_score_color: Optional[str]
+    health_score_disclaimer: str
+    health_score_insufficient_data: bool
+    health_score_positive_signals: list[str]
+    health_score_negative_signals: list[str]
     health_score_history: list[HealthScoreHistoryItem]
     recent_alerts: list[RecentAlertItem]
     upcoming_earnings: Optional[datetime]
@@ -221,6 +230,7 @@ async def company_profile(
         .order_by(desc(HealthScore.calculated_at))
         .limit(12)
     )
+    history_rows = list(history_result.scalars().all())
     history = [
         HealthScoreHistoryItem(
             score=h.score,
@@ -228,8 +238,17 @@ async def company_profile(
             calculated_at=h.calculated_at,
             filing_id=str(h.filing_id) if h.filing_id else None,
         )
-        for h in history_result.scalars().all()
+        for h in history_rows
     ]
+    latest_health = history_rows[0] if history_rows else None
+    insufficient = bool(latest_health and latest_health.insufficient_data)
+    positive_signals: list[str] = []
+    negative_signals: list[str] = []
+    if latest_health and not insufficient:
+        if isinstance(latest_health.positive_signals, list):
+            positive_signals = [str(s) for s in latest_health.positive_signals[:3]]
+        if isinstance(latest_health.negative_signals, list):
+            negative_signals = [str(s) for s in latest_health.negative_signals[:3]]
 
     alerts_result = await db.execute(
         select(Alert)
@@ -321,6 +340,16 @@ async def company_profile(
     ]
 
     score = company.current_health_score
+    label = (
+        (latest_health.score_label if latest_health and latest_health.score_label else None)
+        or company.health_score_label
+        or (get_health_score_label(score) if score is not None else None)
+    )
+    color = (
+        latest_health.score_color
+        if latest_health and latest_health.score_color
+        else (get_health_score_color(score) if score is not None else None)
+    )
     return CompanyProfileResponse(
         ticker=company.ticker,
         company_name=company.company_name,
@@ -328,7 +357,12 @@ async def company_profile(
         build_status=company.build_status,
         last_filing_date=company.last_filing_date,
         current_health_score=score,
-        health_score_color=get_health_score_color(score) if score is not None else None,
+        health_score_label=label,
+        health_score_color=color,
+        health_score_disclaimer=HEALTH_SCORE_DISCLAIMER,
+        health_score_insufficient_data=insufficient,
+        health_score_positive_signals=positive_signals,
+        health_score_negative_signals=negative_signals,
         health_score_history=history,
         recent_alerts=recent_alerts,
         upcoming_earnings=company.expected_earnings_date,

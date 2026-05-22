@@ -114,6 +114,8 @@ class Subscription(Base):
         DateTime(timezone=True)
     )
     discount_percentage: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    promo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="subscriptions")
 
@@ -179,6 +181,7 @@ class Company(Base):
     )
     build_status: Mapped[str] = mapped_column(String(50), default="ready", nullable=False)
     current_health_score: Mapped[Optional[float]] = mapped_column(Float)
+    health_score_label: Mapped[Optional[str]] = mapped_column(String(32))
 
 
 class Transcript(Base):
@@ -186,6 +189,7 @@ class Transcript(Base):
     __table_args__ = (
         Index("ix_transcripts_ticker", "ticker"),
         Index("ix_transcripts_earnings_date", "earnings_date"),
+        Index("ix_transcripts_accession", "accession_number"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -200,10 +204,12 @@ class Transcript(Base):
     raw_text: Mapped[Optional[str]] = mapped_column(Text)
     prepared_remarks: Mapped[Optional[str]] = mapped_column(Text)
     qa_section: Mapped[Optional[str]] = mapped_column(Text)
+    accession_number: Mapped[Optional[str]] = mapped_column(String(64))
+    speaker_turns: Mapped[Optional[list]] = mapped_column(JSONB)
     processing_status: Mapped[str] = mapped_column(
         String(50), default="pending", nullable=False
     )
-    source: Mapped[str] = mapped_column(String(50), default="motley_fool", nullable=False)
+    source: Mapped[str] = mapped_column(String(50), default="sec_edgar", nullable=False)
     source_url: Mapped[Optional[str]] = mapped_column(String(512), unique=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -339,6 +345,28 @@ class Alert(Base):
     filing: Mapped[Optional["Filing"]] = relationship(back_populates="alerts")
 
 
+class ReferralCode(Base):
+    """Promo / creator / standard referral codes (not user-to-user referral links)."""
+
+    __tablename__ = "referral_codes"
+    __table_args__ = (Index("ix_referral_codes_code", "code", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    code_type: Mapped[str] = mapped_column(String(32), default="standard", nullable=False)
+    gives_platinum: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_free: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    discount_percent: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    max_uses: Mapped[Optional[int]] = mapped_column(Integer)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    use_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class Referral(Base):
     __tablename__ = "referrals"
 
@@ -395,6 +423,7 @@ class HealthScore(Base):
     )
     ticker: Mapped[str] = mapped_column(String(20), nullable=False)
     score: Mapped[Optional[float]] = mapped_column(Float)
+    composite_score: Mapped[Optional[float]] = mapped_column(Float)
     previous_score: Mapped[Optional[float]] = mapped_column(Float)
     calculated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -402,6 +431,19 @@ class HealthScore(Base):
     filing_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("filings.id", ondelete="SET NULL")
     )
+    health_label: Mapped[Optional[str]] = mapped_column(String(32))
+    score_label: Mapped[Optional[str]] = mapped_column(String(32))
+    score_color: Mapped[Optional[str]] = mapped_column(String(16))
+    component_risk_factors: Mapped[Optional[float]] = mapped_column(Float)
+    component_audit: Mapped[Optional[float]] = mapped_column(Float)
+    component_guidance: Mapped[Optional[float]] = mapped_column(Float)
+    component_insider: Mapped[Optional[float]] = mapped_column(Float)
+    component_cash: Mapped[Optional[float]] = mapped_column(Float)
+    positive_signals: Mapped[Optional[list]] = mapped_column(JSONB)
+    negative_signals: Mapped[Optional[list]] = mapped_column(JSONB)
+    insufficient_data: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    breakdown: Mapped[Optional[list]] = mapped_column(JSONB)
+    component_scores: Mapped[Optional[dict]] = mapped_column(JSONB)
 
     filing: Mapped[Optional["Filing"]] = relationship(back_populates="health_scores")
 

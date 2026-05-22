@@ -200,6 +200,8 @@ export function HomeScreen({ navigation }: Props) {
                 ticker: item.ticker,
                 company_name: item.company_name,
                 health_score: item.health_score,
+                health_score_label: item.health_score_label,
+                health_score_color: item.health_score_color,
                 build_status: item.build_status,
               }}
               stock={prices[item.ticker.toUpperCase()]}

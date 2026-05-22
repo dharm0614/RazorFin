@@ -151,10 +151,37 @@ export const legacyColors = {
   newTextBg: colors.receiptCurrentBg,
 };
 
-export function healthColor(score: number): string {
-  if (score > 70) return colors.success;
-  if (score >= 50) return colors.warning;
+export function healthColor(score: number, colorToken?: string | null): string {
+  if (colorToken) {
+    switch (colorToken) {
+      case 'green':
+        return colors.success;
+      case 'light_green':
+        return '#4ade80';
+      case 'yellow':
+        return colors.warning;
+      case 'orange':
+        return '#f97316';
+      case 'red':
+        return colors.danger;
+      default:
+        break;
+    }
+  }
+  if (score >= 85) return colors.success;
+  if (score >= 70) return '#4ade80';
+  if (score >= 55) return colors.warning;
+  if (score >= 40) return '#f97316';
   return colors.danger;
+}
+
+export function healthLabel(score: number | null | undefined): string {
+  if (score == null || Number.isNaN(score)) return '—';
+  if (score >= 85) return 'Strong';
+  if (score >= 70) return 'Stable';
+  if (score >= 55) return 'Watch';
+  if (score >= 40) return 'Caution';
+  return 'Alert';
 }
 
 export const screenTransition = {
