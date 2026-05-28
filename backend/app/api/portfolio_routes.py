@@ -13,8 +13,12 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
-from backend.app.health_scores import get_health_score_color, get_health_score_label
 from backend.app.api.insider_routes import InsiderTransactionItem, _to_item
+from backend.app.filing_activity import (
+    _is_unread_alert,
+    alerts_for_filings,
+    latest_filings_by_ticker,
+)
 from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
 from backend.app.redis_client import FILING_PROCESSING_QUEUE
 from backend.workers.edgar.poller import get_arq_pool
@@ -32,9 +36,12 @@ class HoldingResponse(BaseModel):
     quantity: Optional[float]
     market_value: Optional[float]
     last_updated: Optional[datetime]
-    health_score: Optional[float]
-    health_score_label: Optional[str]
-    health_score_color: Optional[str]
+    last_filing_date: Optional[datetime]
+    last_filing_type: Optional[str]
+    material_changes_detected: bool
+    unread_changes: bool
+    latest_filing_alert_id: Optional[str]
+    latest_filing_id: Optional[str]
     unread_alert_count: int
     build_status: Optional[str]
 
@@ -130,13 +137,16 @@ async def get_portfolio_holdings(
     )
     unread_map = {row[0]: int(row[1]) for row in unread_result.all()}
 
+    latest_filings = await latest_filings_by_ticker(db, tickers)
+    filing_ids = [f.id for f in latest_filings.values()]
+    alert_map = await alerts_for_filings(db, user.id, filing_ids)
+
     responses: list[HoldingResponse] = []
     for holding in holdings:
         company = companies.get(holding.ticker)
-        score = company.current_health_score if company else None
-        label = None
-        if company and score is not None:
-            label = company.health_score_label or get_health_score_label(score)
+        latest = latest_filings.get(holding.ticker.upper())
+        alert = alert_map.get(latest.id) if latest else None
+        has_changes = alert is not None
         responses.append(
             HoldingResponse(
                 ticker=holding.ticker,
@@ -144,9 +154,12 @@ async def get_portfolio_holdings(
                 quantity=holding.quantity,
                 market_value=holding.market_value,
                 last_updated=holding.last_updated,
-                health_score=score,
-                health_score_label=label,
-                health_score_color=get_health_score_color(score) if score is not None else None,
+                last_filing_date=latest.filed_at if latest else None,
+                last_filing_type=latest.filing_type if latest else None,
+                material_changes_detected=has_changes,
+                unread_changes=has_changes and _is_unread_alert(alert),
+                latest_filing_alert_id=str(alert.id) if alert else None,
+                latest_filing_id=str(latest.id) if latest else None,
                 unread_alert_count=unread_map.get(holding.ticker, 0),
                 build_status=company.build_status if company else None,
             )

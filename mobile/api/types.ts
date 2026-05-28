@@ -48,11 +48,32 @@ export interface Holding {
   quantity: number | null;
   market_value: number | null;
   last_updated: string | null;
-  health_score: number | null;
-  health_score_label: string | null;
-  health_score_color: string | null;
+  last_filing_date: string | null;
+  last_filing_type: string | null;
+  material_changes_detected: boolean;
+  unread_changes: boolean;
+  latest_filing_alert_id: string | null;
+  latest_filing_id: string | null;
   unread_alert_count: number;
   build_status: string | null;
+}
+
+export interface FilingActivityItem {
+  filing_id: string;
+  filing_type: string | null;
+  filed_at: string | null;
+  material_changes_detected: boolean;
+  unread_changes: boolean;
+  alert_id: string | null;
+}
+
+export interface FilingDetail {
+  filing_id: string;
+  ticker: string;
+  filing_type: string | null;
+  filed_at: string | null;
+  filing_text: string;
+  receipts: Receipt[];
 }
 
 export interface AddCompanyResponse {
@@ -120,19 +141,12 @@ export interface CompanyProfile {
   cik_number: string | null;
   build_status: string;
   last_filing_date: string | null;
-  current_health_score: number | null;
-  health_score_label: string | null;
-  health_score_color: string | null;
-  health_score_disclaimer: string;
-  health_score_insufficient_data: boolean;
-  health_score_positive_signals: string[];
-  health_score_negative_signals: string[];
-  health_score_history: {
-    score: number | null;
-    previous_score: number | null;
-    calculated_at: string;
-    filing_id: string | null;
-  }[];
+  last_filing_type: string | null;
+  material_changes_detected: boolean;
+  unread_changes: boolean;
+  latest_filing_alert_id: string | null;
+  latest_filing_id: string | null;
+  recent_filing_activity: FilingActivityItem[];
   recent_alerts: {
     id: string;
     alert_type: string | null;
@@ -217,7 +231,8 @@ export interface MonitoredCompany {
   company_name: string | null;
   build_status: string;
   last_filing_date: string | null;
-  current_health_score: number | null;
+  last_filing_type: string | null;
+  material_changes_detected: boolean;
 }
 
 export interface CreateSubscriptionResponse {

@@ -150,6 +150,8 @@ async def process_new_filing_alert(
                     new_text=change.get("new_text"),
                     chunk_ids={"ids": chunk_ids},
                     delivered_at=datetime.now(timezone.utc),
+                    read_status="unread",
+                    material_changes_detected=True,
                 )
                 session.add(alert)
                 await session.flush()

@@ -199,15 +199,38 @@ export function HomeScreen({ navigation }: Props) {
               item={{
                 ticker: item.ticker,
                 company_name: item.company_name,
-                health_score: item.health_score,
-                health_score_label: item.health_score_label,
-                health_score_color: item.health_score_color,
+                last_filing_date: item.last_filing_date,
+                last_filing_type: item.last_filing_type,
+                material_changes_detected: item.material_changes_detected,
+                unread_changes: item.unread_changes,
+                latest_filing_alert_id: item.latest_filing_alert_id,
+                latest_filing_id: item.latest_filing_id,
                 build_status: item.build_status,
               }}
               stock={prices[item.ticker.toUpperCase()]}
               priceLoading={pricesLoading && !prices[item.ticker.toUpperCase()]}
               onPress={() =>
                 navigation.navigate('CompanyProfile', { ticker: item.ticker })
+              }
+              onPressChanges={
+                item.material_changes_detected && item.latest_filing_alert_id
+                  ? () =>
+                      navigation.navigate('AlertDetail', {
+                        alertId: item.latest_filing_alert_id!,
+                        ticker: item.ticker,
+                      })
+                  : undefined
+              }
+              onPressFiling={
+                item.latest_filing_id &&
+                !item.material_changes_detected &&
+                item.last_filing_date
+                  ? () =>
+                      navigation.navigate('FilingDetail', {
+                        ticker: item.ticker,
+                        filingId: item.latest_filing_id!,
+                      })
+                  : undefined
               }
             />
           )}

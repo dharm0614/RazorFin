@@ -70,6 +70,19 @@ async def ensure_schema_updates() -> None:
         "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS negative_signals JSONB",
         "ALTER TABLE health_scores ADD COLUMN IF NOT EXISTS insufficient_data BOOLEAN DEFAULT FALSE",
         "UPDATE health_scores SET composite_score = score WHERE composite_score IS NULL AND score IS NOT NULL",
+        "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS read_status VARCHAR(16) DEFAULT 'unread'",
+        "UPDATE alerts SET read_status = 'read' WHERE opened_at IS NOT NULL",
+        "UPDATE alerts SET read_status = 'unread' WHERE read_status IS NULL",
+        "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS material_changes_detected BOOLEAN DEFAULT FALSE",
+        """
+        CREATE TABLE IF NOT EXISTS polling_state (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            feed_type VARCHAR(16) NOT NULL,
+            last_checked TIMESTAMPTZ,
+            last_accession_number VARCHAR(32)
+        )
+        """,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_polling_state_feed_type ON polling_state (feed_type)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE",
@@ -128,6 +141,7 @@ async def create_tables() -> list[str]:
         Referral,
         ReferralCode,
         InsiderTransaction,
+        PollingState,
         Subscription,
         Transcript,
         User,

@@ -4,33 +4,46 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { StockPriceData } from '../api/stockPrices';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
-import { healthColor } from '../utils/healthScore';
+import { filingActivityDotColor, filingActivityStatus } from '../utils/filingActivity';
 import { PressableScale } from './ui/PressableScale';
-import { HealthBattery } from './HealthBattery';
+import { FilingActivityIndicator } from './FilingActivityIndicator';
 
 export interface CompanyCardData {
   ticker: string;
   company_name: string | null;
-  health_score: number | null;
-  health_score_label?: string | null;
-  health_score_color?: string | null;
+  last_filing_date?: string | null;
+  last_filing_type?: string | null;
+  material_changes_detected?: boolean;
+  unread_changes?: boolean;
+  latest_filing_alert_id?: string | null;
+  latest_filing_id?: string | null;
   build_status?: string | null;
 }
 
 interface Props {
   item: CompanyCardData;
   onPress: () => void;
+  onPressChanges?: () => void;
+  onPressFiling?: () => void;
   stock?: StockPriceData | null;
   priceLoading?: boolean;
 }
 
-export function CompanyCard({ item, onPress, stock, priceLoading = false }: Props) {
+export function CompanyCard({
+  item,
+  onPress,
+  onPressChanges,
+  onPressFiling,
+  stock,
+  priceLoading = false,
+}: Props) {
   const isBuilding = item.build_status === 'building';
-  const score = item.health_score ?? 0;
-  const accent =
-    item.health_score != null
-      ? healthColor(score, item.health_score_color)
-      : colors.border;
+  const status = filingActivityStatus(
+    item.last_filing_date,
+    item.build_status,
+    item.material_changes_detected ?? false
+  );
+  const accent = filingActivityDotColor(status);
 
   return (
     <PressableScale
@@ -73,15 +86,15 @@ export function CompanyCard({ item, onPress, stock, priceLoading = false }: Prop
           <Text style={styles.price}>—</Text>
         )}
       </View>
-      {item.health_score != null ? (
-        <HealthBattery
-          score={score}
-          label={item.health_score_label}
-          colorToken={item.health_score_color}
-        />
-      ) : (
-        <View style={styles.batteryPlaceholder} />
-      )}
+      <FilingActivityIndicator
+        lastFilingDate={item.last_filing_date}
+        lastFilingType={item.last_filing_type}
+        materialChangesDetected={item.material_changes_detected ?? false}
+        unreadChanges={item.unread_changes ?? false}
+        buildStatus={item.build_status}
+        onPressChanges={onPressChanges}
+        onPressFiling={onPressFiling}
+      />
     </PressableScale>
   );
 }
@@ -137,5 +150,4 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontWeight: '600',
   },
-  batteryPlaceholder: { width: 56 },
 });

@@ -8,6 +8,7 @@ export type HomeStackParamList = {
   Home: undefined;
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
+  FilingDetail: { ticker: string; filingId: string };
   Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
   EarningsBrief: { ticker: string };
   TranscriptDetail: { ticker: string; transcriptId: string };
@@ -22,6 +23,8 @@ export type AlertsStackParamList = {
 export type SearchStackParamList = {
   SearchMain: undefined;
   CompanyProfile: { ticker: string };
+  AlertDetail: { alertId: string; ticker?: string };
+  FilingDetail: { ticker: string; filingId: string };
   Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
 };
 

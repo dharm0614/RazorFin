@@ -206,6 +206,8 @@ async def process_insider_alert(
                 old_text=raw_old,
                 new_text=raw_new,
                 delivered_at=now,
+                read_status="unread",
+                material_changes_detected=True,
             )
             session.add(alert)
             await session.flush()

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,11 +9,18 @@ import {
   View,
 } from 'react-native';
 import { companies } from '../api/client';
-import type { CompanyProfile } from '../api/types';
+import type { CompanyProfile, FilingActivityItem } from '../api/types';
 import { COLORS } from '../config';
+import { FilingActivityIndicator } from '../components/FilingActivityIndicator';
 import { PressableScale } from '../components/ui/PressableScale';
 import { useTrial } from '../context/TrialContext';
-import { healthColor, healthLabel, HEALTH_SCORE_DISCLAIMER } from '../utils/healthScore';
+import {
+  UNREAD_BADGE_COLOR,
+  filingActivityDotColor,
+  filingActivityLabel,
+  filingActivityStatus,
+  formatFilingSubtext,
+} from '../utils/filingActivity';
 
 type ProfileParams = { ticker: string };
 
@@ -44,6 +52,14 @@ export function CompanyProfileScreen({
     })();
   }, [ticker]);
 
+  const openAlert = (alertId: string) => {
+    navigation.navigate('AlertDetail', { alertId, ticker });
+  };
+
+  const openFiling = (filingId: string) => {
+    navigation.navigate('FilingDetail', { ticker, filingId });
+  };
+
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -60,26 +76,11 @@ export function CompanyProfileScreen({
     );
   }
 
-  const history = [...profile.health_score_history].reverse();
-  const maxScore = Math.max(...history.map((h) => h.score ?? 0), 100);
-  const current = profile.current_health_score;
-  const insufficient = profile.health_score_insufficient_data;
-  const scoreColor = healthColor(current, profile.health_score_color);
-  const scoreLabel =
-    profile.health_score_label ?? (current != null ? healthLabel(current) : '—');
-  const disclaimer = profile.health_score_disclaimer || HEALTH_SCORE_DISCLAIMER;
-  const positiveSignals = profile.health_score_positive_signals ?? [];
-  const negativeSignals = profile.health_score_negative_signals ?? [];
-  const showBreakdown =
-    !insufficient && (positiveSignals.length > 0 || negativeSignals.length > 0);
-  const trend =
-    history.length >= 2 && (history[history.length - 1].score ?? 0) >= (history[0].score ?? 0)
-      ? COLORS.green
-      : COLORS.red;
-
   const earningsSoon =
     profile.upcoming_earnings &&
     new Date(profile.upcoming_earnings).getTime() - Date.now() < 30 * 86400000;
+
+  const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
 
   return (
     <ScrollView style={styles.container}>
@@ -87,71 +88,48 @@ export function CompanyProfileScreen({
       <Text style={styles.name}>{profile.company_name}</Text>
       <Text style={styles.exchange}>CIK {profile.cik_number ?? '—'}</Text>
 
-      <View style={styles.scoreCard}>
-        <Text style={[styles.bigScore, { color: scoreColor }]}>
-          {current != null ? Math.round(current) : '—'}
+      <View style={styles.activityCard}>
+        <Text style={styles.activityTitle}>Filing activity</Text>
+        <Text style={styles.activitySubtitle}>
+          Based on processed SEC filings and detected changes
         </Text>
-        <Text style={[styles.scoreTierLabel, { color: scoreColor }]}>{scoreLabel}</Text>
-        <Text style={styles.scoreLabel}>
-          Structural health from official SEC disclosures
-        </Text>
-        <Text style={styles.scoreDisclaimer}>{disclaimer}</Text>
-        {!insufficient && history.length > 0 ? (
-          <View style={styles.chart}>
-            {history.map((h, i) => (
-              <View key={i} style={styles.barWrap}>
-                <View
-                  style={[
-                    styles.bar,
-                    {
-                      height: Math.max(4, ((h.score ?? 0) / maxScore) * 72),
-                      backgroundColor: trend,
-                    },
-                  ]}
-                />
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </View>
+        <View style={styles.latestRow}>
+          <FilingActivityIndicator
+            align="left"
+            lastFilingDate={profile.last_filing_date}
+            lastFilingType={profile.last_filing_type}
+            materialChangesDetected={profile.material_changes_detected}
+            unreadChanges={profile.unread_changes}
+            buildStatus={profile.build_status}
+            onPressChanges={
+              profile.material_changes_detected && profile.latest_filing_alert_id
+                ? () => openAlert(profile.latest_filing_alert_id!)
+                : undefined
+            }
+            onPressFiling={
+              profile.latest_filing_id &&
+              !profile.material_changes_detected &&
+              profile.last_filing_date
+                ? () => openFiling(profile.latest_filing_id!)
+                : undefined
+            }
+          />
+        </View>
 
-      {insufficient ? (
-        <View style={styles.breakdownCard}>
-          <Text style={styles.breakdownTitle}>Health score</Text>
-          <Text style={styles.muted}>
-            Fewer than two filings are indexed for this company. The score will update as
-            more SEC filings are processed.
-          </Text>
-        </View>
-      ) : showBreakdown ? (
-        <View style={styles.breakdownCard}>
-          <Text style={styles.breakdownTitle}>What is driving this score</Text>
-          {positiveSignals.length > 0 ? (
-            <>
-              <Text style={styles.signalSectionTitle}>Positive signals</Text>
-              {positiveSignals.map((signal, index) => (
-                <View key={`pos-${index}`} style={styles.signalRow}>
-                  <View style={[styles.signalDot, { backgroundColor: COLORS.green }]} />
-                  <Text style={styles.signalText}>{signal}</Text>
-                </View>
-              ))}
-            </>
-          ) : null}
-          {negativeSignals.length > 0 ? (
-            <>
-              <Text style={[styles.signalSectionTitle, styles.signalSectionSpaced]}>
-                Negative signals
-              </Text>
-              {negativeSignals.map((signal, index) => (
-                <View key={`neg-${index}`} style={styles.signalRow}>
-                  <View style={[styles.signalDot, { backgroundColor: COLORS.red }]} />
-                  <Text style={styles.signalText}>{signal}</Text>
-                </View>
-              ))}
-            </>
-          ) : null}
-        </View>
-      ) : null}
+        {filingRows.length === 0 ? (
+          <Text style={styles.muted}>No processed filings yet</Text>
+        ) : (
+          filingRows.map((row) => (
+            <FilingActivityRow
+              key={row.filing_id}
+              row={row}
+              buildStatus={profile.build_status}
+              onPressAlert={row.alert_id ? () => openAlert(row.alert_id!) : undefined}
+              onPressFiling={() => openFiling(row.filing_id)}
+            />
+          ))
+        )}
+      </View>
 
       <Card
         title="Recent Alerts"
@@ -162,9 +140,15 @@ export function CompanyProfileScreen({
           <Text style={styles.muted}>No recent alerts</Text>
         ) : (
           profile.recent_alerts.map((a) => (
-            <Text key={a.id} style={styles.listItem} numberOfLines={2}>
-              {a.summary}
-            </Text>
+            <TouchableOpacity
+              key={a.id}
+              onPress={() => openAlert(a.id)}
+              style={styles.alertTouchable}
+            >
+              <Text style={styles.listItem} numberOfLines={2}>
+                {a.summary}
+              </Text>
+            </TouchableOpacity>
           ))
         )}
       </Card>
@@ -317,6 +301,64 @@ export function CompanyProfileScreen({
   );
 }
 
+function FilingActivityRow({
+  row,
+  buildStatus,
+  onPressAlert,
+  onPressFiling,
+}: {
+  row: FilingActivityItem;
+  buildStatus: string;
+  onPressAlert?: () => void;
+  onPressFiling: () => void;
+}) {
+  const status = filingActivityStatus(
+    row.filed_at,
+    buildStatus,
+    row.material_changes_detected
+  );
+  const dotColor = filingActivityDotColor(status);
+  const label = filingActivityLabel(status);
+  const subtext = formatFilingSubtext(row.filing_type, row.filed_at);
+  const showUnread = status === 'changes' && row.unread_changes;
+  const tappable =
+    (status === 'changes' && onPressAlert != null) ||
+    (status === 'no_changes' && row.filed_at != null);
+
+  const onPress =
+    status === 'changes' ? onPressAlert : status === 'no_changes' ? onPressFiling : undefined;
+
+  const inner = (
+    <View style={styles.filingRow}>
+      <View style={styles.filingDotWrap}>
+        <View style={[styles.filingDot, { backgroundColor: dotColor }]} />
+        {showUnread ? <View style={styles.filingUnreadBadge} /> : null}
+      </View>
+      <View style={styles.filingRowBody}>
+        {subtext ? <Text style={styles.filingType}>{subtext}</Text> : null}
+        <Text
+          style={[
+            styles.filingStatus,
+            status === 'changes' && styles.filingStatusWarn,
+          ]}
+        >
+          {label}
+        </Text>
+      </View>
+    </View>
+  );
+
+  if (tappable && onPress) {
+    return (
+      <Pressable onPress={onPress} style={styles.filingRowPressable}>
+        {inner}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.filingRowWrap}>{inner}</View>;
+}
+
 function Card({
   title,
   open,
@@ -346,61 +388,61 @@ const styles = StyleSheet.create({
   ticker: { fontSize: 28, fontWeight: '800' },
   name: { fontSize: 16, color: COLORS.gray600 },
   exchange: { fontSize: 13, color: COLORS.gray600, marginBottom: 16 },
-  scoreCard: {
+  activityCard: {
     backgroundColor: COLORS.white,
     borderRadius: 12,
     padding: 16,
-    alignItems: 'center',
     marginBottom: 12,
   },
-  bigScore: { fontSize: 48, fontWeight: '800' },
-  scoreTierLabel: { fontSize: 22, fontWeight: '700', marginTop: 4 },
-  scoreLabel: {
-    color: COLORS.gray600,
-    marginTop: 4,
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  scoreDisclaimer: {
-    color: COLORS.gray600,
-    marginTop: 8,
-    marginBottom: 12,
-    fontSize: 11,
-    lineHeight: 16,
-    textAlign: 'center',
-    paddingHorizontal: 4,
-  },
-  breakdownCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
-  },
-  breakdownTitle: { fontWeight: '700', fontSize: 16, marginBottom: 8 },
-  signalSectionTitle: {
+  activityTitle: { fontWeight: '700', fontSize: 18, marginBottom: 4 },
+  activitySubtitle: {
     fontSize: 13,
-    fontWeight: '700',
     color: COLORS.gray600,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    marginBottom: 16,
+    lineHeight: 18,
   },
-  signalSectionSpaced: { marginTop: 12 },
-  signalRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
-  signalDot: {
+  latestRow: {
+    alignItems: 'flex-start',
+    marginBottom: 16,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  filingRowWrap: { marginBottom: 12 },
+  filingRowPressable: { marginBottom: 12 },
+  filingRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  filingDotWrap: {
+    position: 'relative',
+    marginRight: 12,
+    marginTop: 4,
+  },
+  filingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  filingUnreadBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginTop: 6,
-    marginRight: 10,
+    backgroundColor: UNREAD_BADGE_COLOR,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
   },
-  signalText: { flex: 1, fontSize: 14, color: COLORS.text, lineHeight: 20 },
-  chart: { flexDirection: 'row', height: 80, width: '100%', alignItems: 'flex-end', gap: 4 },
-  barWrap: { flex: 1, height: '100%', justifyContent: 'flex-end' },
-  bar: { width: '100%', minHeight: 4, borderRadius: 2 },
+  filingRowBody: { flex: 1 },
+  filingType: { fontSize: 15, fontWeight: '600', color: COLORS.text },
+  filingStatus: { fontSize: 13, color: COLORS.gray600, marginTop: 4 },
+  filingStatusWarn: { color: '#b45309', fontWeight: '600' },
   card: { backgroundColor: COLORS.white, borderRadius: 12, padding: 14, marginBottom: 10 },
   cardTitle: { fontWeight: '700', fontSize: 16 },
   listItem: { fontSize: 14, marginBottom: 8, color: COLORS.text },
+  alertTouchable: { marginBottom: 4 },
   muted: { color: COLORS.gray600, fontSize: 14, lineHeight: 20 },
   briefBtn: {
     backgroundColor: COLORS.primary,

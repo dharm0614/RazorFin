@@ -133,7 +133,7 @@ async def list_alerts(
             summary=_truncate_summary(a.summary),
             delivered_at=a.delivered_at,
             opened_at=a.opened_at,
-            is_read=a.opened_at is not None,
+            is_read=(a.read_status or "unread") == "read",
         )
         for a in alerts
     ]
@@ -157,6 +157,13 @@ async def get_alert(
     if alert is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
 
+    now = datetime.now(timezone.utc)
+    if (alert.read_status or "unread") != "read":
+        alert.read_status = "read"
+    if alert.opened_at is None:
+        alert.opened_at = now
+    await db.commit()
+
     filing_type: Optional[str] = None
     if alert.filing_id:
         filing = await db.get(Filing, alert.filing_id)
@@ -165,7 +172,12 @@ async def get_alert(
     receipts: list[ReceiptItem] = []
     chunk_ids: list[UUID] = []
     if alert.chunk_ids:
-        raw_ids = alert.chunk_ids.get("cited") or alert.chunk_ids.get("chunk_ids") or []
+        raw_ids = (
+            alert.chunk_ids.get("cited")
+            or alert.chunk_ids.get("chunk_ids")
+            or alert.chunk_ids.get("ids")
+            or []
+        )
         if isinstance(alert.chunk_ids, list):
             raw_ids = alert.chunk_ids
         for item in raw_ids:
@@ -209,6 +221,7 @@ async def open_alert(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
 
     now = datetime.now(timezone.utc)
+    alert.read_status = "read"
     if alert.opened_at is None:
         alert.opened_at = now
 

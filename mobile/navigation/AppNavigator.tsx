@@ -20,6 +20,7 @@ import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { LandingScreen } from '../screens/LandingScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { FilingDetailScreen } from '../screens/FilingDetailScreen';
 import { TranscriptDetailScreen } from '../screens/TranscriptDetailScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { consumeOpenSearchOnMain } from '../utils/pendingNavigation';
@@ -86,6 +87,11 @@ function HomeNavigator() {
         options={{ headerShown: false, headerBackTitle: 'Home' }}
       />
       <HomeStack.Screen
+        name="FilingDetail"
+        component={FilingDetailScreen}
+        options={{ headerShown: false, headerBackTitle: 'Home' }}
+      />
+      <HomeStack.Screen
         name="Chat"
         component={ChatScreen}
         options={{ title: 'Ask AI', headerBackTitle: 'Home' }}
@@ -119,6 +125,16 @@ function SearchNavigator() {
     <SearchStack.Navigator screenOptions={stackScreenOptions}>
       <SearchStack.Screen name="SearchMain" component={SearchScreen} options={{ title: 'Search' }} />
       <SearchStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
+      <SearchStack.Screen
+        name="AlertDetail"
+        component={AlertDetailScreen}
+        options={{ headerShown: false }}
+      />
+      <SearchStack.Screen
+        name="FilingDetail"
+        component={FilingDetailScreen}
+        options={{ headerShown: false }}
+      />
       <SearchStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
     </SearchStack.Navigator>
   );

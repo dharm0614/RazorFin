@@ -17,17 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.auth import get_current_user
 from backend.app.database import get_db
-from backend.app.health_scores import (
-    HEALTH_SCORE_DISCLAIMER,
-    get_health_score_color,
-    get_health_score_label,
-)
+from backend.app.api.alert_routes import ReceiptItem
+from backend.app.filing_activity import latest_filing_activity, recent_filing_activity_rows
+from backend.app.rag.receipts import build_receipts
 from backend.app.models import (
     Alert,
     Chunk,
     Company,
     Filing,
-    HealthScore,
     InsiderTransaction,
     Transcript,
     User,
@@ -48,11 +45,22 @@ class FilingHistoryItem(BaseModel):
     fiscal_period: Optional[str]
 
 
-class HealthScoreHistoryItem(BaseModel):
-    score: Optional[float]
-    previous_score: Optional[float]
-    calculated_at: datetime
-    filing_id: Optional[str]
+class FilingActivityItem(BaseModel):
+    filing_id: str
+    filing_type: Optional[str]
+    filed_at: Optional[datetime]
+    material_changes_detected: bool
+    unread_changes: bool
+    alert_id: Optional[str]
+
+
+class FilingDetailResponse(BaseModel):
+    filing_id: str
+    ticker: str
+    filing_type: Optional[str]
+    filed_at: Optional[datetime]
+    filing_text: str
+    receipts: list[ReceiptItem]
 
 
 class RecentAlertItem(BaseModel):
@@ -87,14 +95,12 @@ class CompanyProfileResponse(BaseModel):
     cik_number: Optional[str]
     build_status: str
     last_filing_date: Optional[datetime]
-    current_health_score: Optional[float]
-    health_score_label: Optional[str]
-    health_score_color: Optional[str]
-    health_score_disclaimer: str
-    health_score_insufficient_data: bool
-    health_score_positive_signals: list[str]
-    health_score_negative_signals: list[str]
-    health_score_history: list[HealthScoreHistoryItem]
+    last_filing_type: Optional[str]
+    material_changes_detected: bool
+    unread_changes: bool
+    latest_filing_alert_id: Optional[str]
+    latest_filing_id: Optional[str]
+    recent_filing_activity: list[FilingActivityItem]
     recent_alerts: list[RecentAlertItem]
     upcoming_earnings: Optional[datetime]
     filing_history: list[FilingHistoryItem]
@@ -215,7 +221,6 @@ async def company_profile(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CompanyProfileResponse:
-    _ = user
     ticker = ticker.upper()
     company = await db.scalar(select(Company).where(Company.ticker == ticker))
     if company is None:
@@ -224,31 +229,19 @@ async def company_profile(
             detail=f"Company {ticker} not found",
         )
 
-    history_result = await db.execute(
-        select(HealthScore)
-        .where(HealthScore.ticker == ticker)
-        .order_by(desc(HealthScore.calculated_at))
-        .limit(12)
-    )
-    history_rows = list(history_result.scalars().all())
-    history = [
-        HealthScoreHistoryItem(
-            score=h.score,
-            previous_score=h.previous_score,
-            calculated_at=h.calculated_at,
-            filing_id=str(h.filing_id) if h.filing_id else None,
+    activity = await latest_filing_activity(db, ticker, user.id)
+    activity_rows = await recent_filing_activity_rows(db, ticker, user.id, limit=3)
+    recent_filing_activity = [
+        FilingActivityItem(
+            filing_id=row.filing_id,
+            filing_type=row.filing_type,
+            filed_at=row.filed_at,
+            material_changes_detected=row.material_changes_detected,
+            unread_changes=row.unread_changes,
+            alert_id=row.alert_id,
         )
-        for h in history_rows
+        for row in activity_rows
     ]
-    latest_health = history_rows[0] if history_rows else None
-    insufficient = bool(latest_health and latest_health.insufficient_data)
-    positive_signals: list[str] = []
-    negative_signals: list[str] = []
-    if latest_health and not insufficient:
-        if isinstance(latest_health.positive_signals, list):
-            positive_signals = [str(s) for s in latest_health.positive_signals[:3]]
-        if isinstance(latest_health.negative_signals, list):
-            negative_signals = [str(s) for s in latest_health.negative_signals[:3]]
 
     alerts_result = await db.execute(
         select(Alert)
@@ -339,37 +332,83 @@ async def company_profile(
         for row in insider_result.scalars().all()
     ]
 
-    score = company.current_health_score
-    label = (
-        (latest_health.score_label if latest_health and latest_health.score_label else None)
-        or company.health_score_label
-        or (get_health_score_label(score) if score is not None else None)
-    )
-    color = (
-        latest_health.score_color
-        if latest_health and latest_health.score_color
-        else (get_health_score_color(score) if score is not None else None)
-    )
     return CompanyProfileResponse(
         ticker=company.ticker,
         company_name=company.company_name,
         cik_number=company.cik_number,
         build_status=company.build_status,
-        last_filing_date=company.last_filing_date,
-        current_health_score=score,
-        health_score_label=label,
-        health_score_color=color,
-        health_score_disclaimer=HEALTH_SCORE_DISCLAIMER,
-        health_score_insufficient_data=insufficient,
-        health_score_positive_signals=positive_signals,
-        health_score_negative_signals=negative_signals,
-        health_score_history=history,
+        last_filing_date=activity.last_filing_date,
+        last_filing_type=activity.last_filing_type,
+        material_changes_detected=activity.material_changes_detected,
+        unread_changes=activity.unread_changes,
+        latest_filing_alert_id=activity.latest_filing_alert_id,
+        latest_filing_id=activity.latest_filing_id,
+        recent_filing_activity=recent_filing_activity,
         recent_alerts=recent_alerts,
         upcoming_earnings=company.expected_earnings_date,
         filing_history=filing_history,
         recent_transcripts=recent_transcripts,
         insider_activity=insider_activity,
         insider_sentiment=insider_sentiment,
+    )
+
+
+@router.get("/{ticker}/filings/{filing_id}", response_model=FilingDetailResponse)
+async def filing_detail(
+    ticker: str,
+    filing_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FilingDetailResponse:
+    _ = user
+    ticker = ticker.upper()
+    try:
+        filing_uuid = UUID(filing_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid filing id",
+        ) from exc
+
+    filing = await db.scalar(
+        select(Filing).where(
+            Filing.id == filing_uuid,
+            Filing.ticker == ticker,
+            Filing.processing_status == "complete",
+        )
+    )
+    if filing is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Filing not found",
+        )
+
+    chunks_result = await db.execute(
+        select(Chunk)
+        .where(Chunk.filing_id == filing.id)
+        .order_by(Chunk.chunk_index)
+    )
+    chunks = list(chunks_result.scalars().all())
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No filing content available",
+        )
+
+    filing_text = "\n\n".join(
+        (c.raw_text or "").strip() for c in chunks if (c.raw_text or "").strip()
+    )
+    chunk_ids = [c.id for c in chunks[:8]]
+    built = await build_receipts(chunk_ids, chunks, filing_text)
+    receipts = [ReceiptItem(**r) for r in built]
+
+    return FilingDetailResponse(
+        filing_id=str(filing.id),
+        ticker=filing.ticker,
+        filing_type=filing.filing_type,
+        filed_at=filing.filed_at,
+        filing_text=filing_text,
+        receipts=receipts,
     )
 
 

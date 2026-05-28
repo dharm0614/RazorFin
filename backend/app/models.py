@@ -340,9 +340,27 @@ class Alert(Base):
     chunk_ids: Mapped[Optional[dict]] = mapped_column(JSONB)
     delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     opened_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    read_status: Mapped[str] = mapped_column(String(16), default="unread", nullable=False)
+    material_changes_detected: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
 
     user: Mapped["User"] = relationship(back_populates="alerts")
     filing: Mapped[Optional["Filing"]] = relationship(back_populates="alerts")
+
+
+class PollingState(Base):
+    """Watermark for live EDGAR RSS pollers (one row per feed_type)."""
+
+    __tablename__ = "polling_state"
+    __table_args__ = (Index("ix_polling_state_feed_type", "feed_type", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    feed_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_accession_number: Mapped[Optional[str]] = mapped_column(String(32))
 
 
 class ReferralCode(Base):

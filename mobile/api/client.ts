@@ -13,6 +13,7 @@ import type {
   CompanyProfile,
   CreateSubscriptionResponse,
   EarningsBrief,
+  FilingDetail,
   InsiderActivityItem,
   TranscriptDetail,
   Holding,
@@ -168,6 +169,13 @@ export const companies = {
   async transcriptDetail(ticker: string, transcriptId: string): Promise<TranscriptDetail> {
     const { data } = await api.get<TranscriptDetail>(
       `/companies/${ticker}/transcripts/${transcriptId}`
+    );
+    return data;
+  },
+
+  async filingDetail(ticker: string, filingId: string): Promise<FilingDetail> {
+    const { data } = await api.get<FilingDetail>(
+      `/companies/${ticker}/filings/${filingId}`
     );
     return data;
   },
