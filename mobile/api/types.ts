@@ -56,6 +56,7 @@ export interface Holding {
   latest_filing_id: string | null;
   unread_alert_count: number;
   build_status: string | null;
+  data_status?: string | null;
 }
 
 export interface FilingActivityItem {
@@ -140,6 +141,7 @@ export interface CompanyProfile {
   company_name: string | null;
   cik_number: string | null;
   build_status: string;
+  data_status?: string;
   last_filing_date: string | null;
   last_filing_type: string | null;
   material_changes_detected: boolean;

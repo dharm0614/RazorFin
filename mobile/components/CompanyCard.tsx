@@ -18,6 +18,7 @@ export interface CompanyCardData {
   latest_filing_alert_id?: string | null;
   latest_filing_id?: string | null;
   build_status?: string | null;
+  data_status?: string | null;
 }
 
 interface Props {
@@ -37,11 +38,15 @@ export function CompanyCard({
   stock,
   priceLoading = false,
 }: Props) {
-  const isBuilding = item.build_status === 'building';
+  const isFetching =
+    item.data_status === 'fetching' ||
+    item.data_status === 'pending' ||
+    item.build_status === 'building';
   const status = filingActivityStatus(
     item.last_filing_date,
     item.build_status,
-    item.material_changes_detected ?? false
+    item.material_changes_detected ?? false,
+    item.data_status
   );
   const accent = filingActivityDotColor(status);
 
@@ -58,8 +63,8 @@ export function CompanyCard({
         </Text>
       </View>
       <View style={styles.center}>
-        {isBuilding ? (
-          <Text style={styles.building}>Building…</Text>
+        {isFetching ? (
+          <Text style={styles.building}>Loading filings…</Text>
         ) : priceLoading ? (
           <ActivityIndicator size="small" color={colors.primaryDark} />
         ) : stock ? (
@@ -92,6 +97,7 @@ export function CompanyCard({
         materialChangesDetected={item.material_changes_detected ?? false}
         unreadChanges={item.unread_changes ?? false}
         buildStatus={item.build_status}
+        dataStatus={item.data_status}
         onPressChanges={onPressChanges}
         onPressFiling={onPressFiling}
       />

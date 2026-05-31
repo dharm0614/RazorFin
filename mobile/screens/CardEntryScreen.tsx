@@ -16,17 +16,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions } from '../api/client';
 import { PressableScale } from '../components/ui/PressableScale';
+import { ONBOARDING_SUBSCRIBER_COUNT } from '../constants/onboardingDemo';
 import { useAuth } from '../context/AuthContext';
 import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
+import { setOnboardingCompleted } from '../utils/onboardingStorage';
+import { emitOnboardingCompleted } from '../utils/onboardingGate';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CardEntry'>;
 
+const TRUST_BADGES = [
+  { icon: 'shield-checkmark' as const, label: 'Bank level encryption' },
+  { icon: 'link' as const, label: 'Plaid connected' },
+  { icon: 'eye-off' as const, label: 'Never sells your data' },
+];
+
 export function CardEntryScreen({ route, navigation }: Props) {
-  const { plan } = route.params;
+  const { plan, fromOnboarding = false } = route.params;
   const insets = useSafeAreaInsets();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { completeTrialAndResume } = useTrial();
   const [cardNumber, setCardNumber] = useState('');
   const [expiry, setExpiry] = useState('');
@@ -37,6 +46,15 @@ export function CardEntryScreen({ route, navigation }: Props) {
   const planLabel = plan === 'platinum' ? 'RazorFin Platinum' : 'RazorFin Gold';
   const planPrice = plan === 'platinum' ? '$120/mo' : '$50/mo';
 
+  const finishAndExit = async () => {
+    if (fromOnboarding && user?.email) {
+      await setOnboardingCompleted(user.email);
+      emitOnboardingCompleted();
+      return;
+    }
+    navigation.goBack();
+  };
+
   const onSubmit = async () => {
     const digits = cardNumber.replace(/\s/g, '');
     if (digits.length < 15 || !expiry.trim() || cvc.length < 3 || !name.trim()) {
@@ -45,12 +63,11 @@ export function CardEntryScreen({ route, navigation }: Props) {
     }
     setLoading(true);
     try {
-      // Backend accepts an optional Stripe payment method id; use test PM in dev when no Stripe SDK.
       const stripePaymentMethodId =
         digits.startsWith('4242') ? 'pm_card_visa' : `pm_card_${digits.slice(-4)}`;
       await subscriptions.create(plan, stripePaymentMethodId);
       await afterSubscriptionActivated(refreshUser, completeTrialAndResume);
-      navigation.goBack();
+      await finishAndExit();
     } catch {
       Alert.alert('Payment failed', 'Could not start your trial. Check your card details and try again.');
     } finally {
@@ -67,7 +84,7 @@ export function CardEntryScreen({ route, navigation }: Props) {
         <PressableScale onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
         </PressableScale>
-        <Text style={styles.headerTitle}>Payment</Text>
+        <Text style={styles.headerTitle}>Start your free trial</Text>
         <View style={styles.backBtn} />
       </View>
 
@@ -80,6 +97,34 @@ export function CardEntryScreen({ route, navigation }: Props) {
         <Text style={styles.planSub}>
           14-day free trial · {planPrice} after trial
         </Text>
+
+        <View style={styles.trialBullets}>
+          <View style={styles.bulletRow}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.accentGreen} />
+            <Text style={styles.bulletText}>No charge for 14 days</Text>
+          </View>
+          <View style={styles.bulletRow}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.accentGreen} />
+            <Text style={styles.bulletText}>Cancel anytime before day 14 with one tap</Text>
+          </View>
+          <View style={styles.bulletRow}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.accentGreen} />
+            <Text style={styles.bulletText}>We remind you on day 12</Text>
+          </View>
+        </View>
+
+        <Text style={styles.socialProof}>
+          Join {ONBOARDING_SUBSCRIBER_COUNT} investors already using RazorFin
+        </Text>
+
+        <View style={styles.trustRow}>
+          {TRUST_BADGES.map((badge) => (
+            <View key={badge.label} style={styles.trustBadge}>
+              <Ionicons name={badge.icon} size={16} color={colors.primaryDark} />
+              <Text style={styles.trustLabel}>{badge.label}</Text>
+            </View>
+          ))}
+        </View>
 
         <Text style={styles.label}>Name on card</Text>
         <TextInput
@@ -183,7 +228,55 @@ const styles = StyleSheet.create({
   planSub: {
     ...typography.caption,
     color: colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
+  trialBullets: {
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+    padding: spacing.md,
+    backgroundColor: colors.receiptCurrentBg,
+    borderRadius: radius.md,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  bulletText: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.textPrimary,
+    lineHeight: 20,
+  },
+  socialProof: {
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
+  trustRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     marginBottom: spacing['2xl'],
+    justifyContent: 'center',
+  },
+  trustBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.backgroundSubtle,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  trustLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   label: {
     fontSize: 13,

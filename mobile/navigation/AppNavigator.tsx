@@ -3,13 +3,13 @@ import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { OnboardingModal } from '../components/OnboardingModal';
 import { CustomTabBar } from '../components/ui/CustomTabBar';
 import { colors, screenTransition } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { TrialProvider } from '../context/TrialContext';
 import { useUnreadAlertCount } from '../hooks/useUnreadAlertCount';
-import { isOnboardingCompleted, setOnboardingCompleted } from '../utils/onboardingStorage';
+import { isOnboardingCompleted } from '../utils/onboardingStorage';
+import { subscribeOnboardingCompleted } from '../utils/onboardingGate';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
 import { AlertsScreen } from '../screens/AlertsScreen';
 import { CardEntryScreen } from '../screens/CardEntryScreen';
@@ -27,6 +27,7 @@ import { consumeOpenSearchOnMain } from '../utils/pendingNavigation';
 import { SearchScreen } from '../screens/SearchScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { SplashScreen } from '../screens/SplashScreen';
+import { OnboardingNavigator } from './OnboardingNavigator';
 import { navigationRef } from './navigationRef';
 import type {
   AlertsStackParamList,
@@ -168,7 +169,7 @@ function MainTabsNavigator() {
 
 /** Verified users only — trial UI lives here, never on auth/landing screens. */
 function AuthenticatedNavigator() {
-  const { user, userProfile, refreshUser, isLoading } = useAuth();
+  const { user, isLoading } = useAuth();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingChecked, setOnboardingChecked] = useState(false);
 
@@ -190,26 +191,33 @@ function AuthenticatedNavigator() {
     };
   }, [isLoading, user?.email]);
 
-  // Load referral code for slide 5 after we know onboarding should show.
   useEffect(() => {
-    if (!showOnboarding) return;
-    void refreshUser().catch(() => {
-      /* referral code from profile is optional */
-    });
-  }, [showOnboarding, refreshUser]);
-
-  const handleOnboardingComplete = useCallback(async () => {
-    if (user?.email) {
-      await setOnboardingCompleted(user.email);
-    }
-    setShowOnboarding(false);
-  }, [user?.email]);
+    return subscribeOnboardingCompleted(() => setShowOnboarding(false));
+  }, []);
 
   const onboardingActive = onboardingChecked && showOnboarding;
-  const referralCode = user?.referral_code ?? userProfile?.referral_code;
+
+  if (!onboardingChecked) {
+    return null;
+  }
+
+  if (onboardingActive) {
+    return (
+      <TrialProvider onboardingActive>
+        <RootStack.Navigator screenOptions={{ headerShown: false }}>
+          <RootStack.Screen name="Onboarding" component={OnboardingNavigator} />
+          <RootStack.Screen
+            name="CardEntry"
+            component={CardEntryScreen}
+            options={{ presentation: 'modal', headerShown: false }}
+          />
+        </RootStack.Navigator>
+      </TrialProvider>
+    );
+  }
 
   return (
-    <TrialProvider onboardingActive={onboardingActive}>
+    <TrialProvider onboardingActive={false}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="Main" component={MainTabsNavigator} />
         <RootStack.Screen
@@ -218,13 +226,6 @@ function AuthenticatedNavigator() {
           options={{ presentation: 'modal', headerShown: false }}
         />
       </RootStack.Navigator>
-      {onboardingActive && (
-        <OnboardingModal
-          visible
-          referralCode={referralCode}
-          onComplete={handleOnboardingComplete}
-        />
-      )}
     </TrialProvider>
   );
 }

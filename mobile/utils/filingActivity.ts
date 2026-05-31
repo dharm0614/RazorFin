@@ -11,9 +11,15 @@ export const UNREAD_BADGE_COLOR = '#3b82f6';
 export function filingActivityStatus(
   lastFilingDate: string | null | undefined,
   buildStatus: string | null | undefined,
-  materialChangesDetected: boolean
+  materialChangesDetected: boolean,
+  dataStatus?: string | null
 ): FilingActivityStatus {
-  if (buildStatus === 'building' || !lastFilingDate) {
+  if (
+    dataStatus === 'fetching' ||
+    dataStatus === 'pending' ||
+    buildStatus === 'building' ||
+    !lastFilingDate
+  ) {
     return 'loading';
   }
   if (materialChangesDetected) {

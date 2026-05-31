@@ -35,9 +35,17 @@ export type MainTabParamList = {
   Settings: undefined;
 };
 
+export type OnboardingStackParamList = {
+  OnboardingWelcome: undefined;
+  OnboardingSyncLoading: { mode: 'plaid' | 'demo' };
+  OnboardingPortfolioReveal: undefined;
+  OnboardingReceiptsPreview: undefined;
+};
+
 export type RootStackParamList = {
   Auth: undefined;
   EmailVerification: undefined;
+  Onboarding: undefined;
   Main: undefined;
-  CardEntry: { plan: 'gold' | 'platinum' };
+  CardEntry: { plan: 'gold' | 'platinum'; fromOnboarding?: boolean };
 };

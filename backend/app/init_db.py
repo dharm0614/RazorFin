@@ -52,6 +52,8 @@ async def ensure_schema_updates() -> None:
         "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS speaker_title VARCHAR(255)",
         "ALTER TABLE chunks ALTER COLUMN filing_id DROP NOT NULL",
         "UPDATE chunks SET source_type = 'filing' WHERE source_type IS NULL",
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS data_status VARCHAR(32) DEFAULT 'complete'",
+        "UPDATE companies SET data_status = 'complete' WHERE data_status IS NULL",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS expected_earnings_date TIMESTAMPTZ",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS current_health_score DOUBLE PRECISION",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS health_score_label VARCHAR(32)",

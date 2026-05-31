@@ -20,8 +20,10 @@ from backend.app.filing_activity import (
     latest_filings_by_ticker,
 )
 from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
-from backend.app.redis_client import FILING_PROCESSING_QUEUE
-from backend.workers.edgar.poller import get_arq_pool
+from backend.workers.polling.on_demand_fetch import (
+    count_filings_for_ticker,
+    trigger_on_demand_fetch,
+)
 
 router = APIRouter(tags=["portfolio"])
 
@@ -44,6 +46,7 @@ class HoldingResponse(BaseModel):
     latest_filing_id: Optional[str]
     unread_alert_count: int
     build_status: Optional[str]
+    data_status: Optional[str]
 
 
 class AddCompanyResponse(BaseModel):
@@ -56,6 +59,7 @@ class MonitoredCompanyResponse(BaseModel):
     ticker: str
     company_name: Optional[str]
     build_status: str
+    data_status: str
     last_filing_date: Optional[datetime]
     current_health_score: Optional[float]
 
@@ -93,15 +97,6 @@ async def _ensure_holding(
         session.add(holding)
         await session.flush()
     return holding
-
-
-async def enqueue_on_demand_build(ticker: str) -> None:
-    pool = await get_arq_pool()
-    await pool.enqueue_job(
-        "on_demand_build",
-        ticker.upper(),
-        _queue_name=FILING_PROCESSING_QUEUE,
-    )
 
 
 @router.get("/holdings", response_model=list[HoldingResponse])
@@ -162,6 +157,7 @@ async def get_portfolio_holdings(
                 latest_filing_id=str(latest.id) if latest else None,
                 unread_alert_count=unread_map.get(holding.ticker, 0),
                 build_status=company.build_status if company else None,
+                data_status=company.data_status if company else None,
             )
         )
     return responses
@@ -175,8 +171,9 @@ async def add_company(
 ) -> AddCompanyResponse:
     ticker = body.ticker.strip().upper()
     company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    filing_count = await count_filings_for_ticker(ticker)
 
-    if company and company.build_status == "ready":
+    if company and filing_count >= 2 and company.data_status == "complete":
         portfolio = await _ensure_portfolio(db, user.id)
         await _ensure_holding(db, portfolio.id, ticker)
         await db.commit()
@@ -187,19 +184,26 @@ async def add_company(
             ticker=ticker,
             company_name=ticker,
             build_status="building",
+            data_status="pending",
         )
         db.add(company)
     else:
         company.build_status = "building"
+        company.data_status = "pending"
 
+    portfolio = await _ensure_portfolio(db, user.id)
+    await _ensure_holding(db, portfolio.id, ticker)
     await db.commit()
-    await enqueue_on_demand_build(ticker)
 
-    return AddCompanyResponse(
-        status="building",
-        ticker=ticker,
-        estimated_minutes=30,
-    )
+    queued = await trigger_on_demand_fetch([ticker], user.id)
+    if queued:
+        return AddCompanyResponse(
+            status="building",
+            ticker=ticker,
+            estimated_minutes=5,
+        )
+
+    return AddCompanyResponse(status="ready", ticker=ticker)
 
 
 @router.get("/companies", response_model=list[MonitoredCompanyResponse])
@@ -224,6 +228,7 @@ async def list_monitored_companies(
             ticker=ticker,
             company_name=companies[ticker].company_name if ticker in companies else ticker,
             build_status=companies[ticker].build_status if ticker in companies else "unknown",
+            data_status=companies[ticker].data_status if ticker in companies else "pending",
             last_filing_date=companies[ticker].last_filing_date if ticker in companies else None,
             current_health_score=companies[ticker].current_health_score
             if ticker in companies

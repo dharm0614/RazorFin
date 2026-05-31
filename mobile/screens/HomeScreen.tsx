@@ -206,6 +206,7 @@ export function HomeScreen({ navigation }: Props) {
                 latest_filing_alert_id: item.latest_filing_alert_id,
                 latest_filing_id: item.latest_filing_id,
                 build_status: item.build_status,
+                data_status: item.data_status,
               }}
               stock={prices[item.ticker.toUpperCase()]}
               priceLoading={pricesLoading && !prices[item.ticker.toUpperCase()]}

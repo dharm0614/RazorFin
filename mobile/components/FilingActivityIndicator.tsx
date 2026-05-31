@@ -17,6 +17,7 @@ export interface FilingActivityProps {
   materialChangesDetected: boolean;
   unreadChanges?: boolean;
   buildStatus?: string | null;
+  dataStatus?: string | null;
   onPressFiling?: () => void;
   onPressChanges?: () => void;
   align?: 'left' | 'right';
@@ -46,6 +47,7 @@ export function FilingActivityIndicator({
   materialChangesDetected,
   unreadChanges = false,
   buildStatus,
+  dataStatus,
   onPressFiling,
   onPressChanges,
   align = 'right',
@@ -53,7 +55,8 @@ export function FilingActivityIndicator({
   const status = filingActivityStatus(
     lastFilingDate,
     buildStatus,
-    materialChangesDetected
+    materialChangesDetected,
+    dataStatus
   );
   const label = filingActivityLabel(status);
   const subtext =

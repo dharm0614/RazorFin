@@ -20,6 +20,7 @@ from backend.app.plaid_client import (
     get_investment_holdings,
 )
 from backend.workers.alerts.activation import trigger_activation_sequence
+from backend.workers.polling.on_demand_fetch import trigger_on_demand_fetch
 
 router = APIRouter(tags=["plaid"])
 
@@ -168,6 +169,11 @@ async def exchange_token(
     await db.commit()
 
     try:
+        await trigger_on_demand_fetch([h.ticker for h in holdings], user.id)
+    except Exception:
+        pass
+
+    try:
         await trigger_activation_sequence(user.id, portfolio.id)
     except Exception:
         pass
@@ -200,6 +206,11 @@ async def sync_portfolio(
 
     holdings = await sync_holdings(db, portfolio)
     await db.commit()
+
+    try:
+        await trigger_on_demand_fetch([h.ticker for h in holdings], user.id)
+    except Exception:
+        pass
 
     return {
         "success": True,

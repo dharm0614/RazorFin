@@ -180,6 +180,9 @@ class Company(Base):
         DateTime(timezone=True)
     )
     build_status: Mapped[str] = mapped_column(String(50), default="ready", nullable=False)
+    data_status: Mapped[str] = mapped_column(
+        String(32), default="complete", nullable=False
+    )
     current_health_score: Mapped[Optional[float]] = mapped_column(Float)
     health_score_label: Mapped[Optional[str]] = mapped_column(String(32))
 

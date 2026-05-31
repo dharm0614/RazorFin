@@ -101,6 +101,7 @@ export function CompanyProfileScreen({
             materialChangesDetected={profile.material_changes_detected}
             unreadChanges={profile.unread_changes}
             buildStatus={profile.build_status}
+            dataStatus={profile.data_status}
             onPressChanges={
               profile.material_changes_detected && profile.latest_filing_alert_id
                 ? () => openAlert(profile.latest_filing_alert_id!)

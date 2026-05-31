@@ -94,6 +94,7 @@ class CompanyProfileResponse(BaseModel):
     company_name: Optional[str]
     cik_number: Optional[str]
     build_status: str
+    data_status: str
     last_filing_date: Optional[datetime]
     last_filing_type: Optional[str]
     material_changes_detected: bool
@@ -337,6 +338,7 @@ async def company_profile(
         company_name=company.company_name,
         cik_number=company.cik_number,
         build_status=company.build_status,
+        data_status=company.data_status,
         last_filing_date=activity.last_filing_date,
         last_filing_type=activity.last_filing_type,
         material_changes_detected=activity.material_changes_detected,
