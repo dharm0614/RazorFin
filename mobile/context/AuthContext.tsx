@@ -15,6 +15,7 @@ import {
   user as userApi,
 } from '../api/client';
 import type { MeResponse, RegisterPayload, UserProfile } from '../api/types';
+import { syncPushTokensWithBackend } from '../services/notifications';
 
 interface AuthContextValue {
   token: string | null;
@@ -75,6 +76,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await setStoredToken(result.access_token);
       setToken(result.access_token);
       await refreshUser();
+      try {
+        await syncPushTokensWithBackend();
+      } catch {
+        // Push registration is best-effort after login.
+      }
     },
     [refreshUser]
   );

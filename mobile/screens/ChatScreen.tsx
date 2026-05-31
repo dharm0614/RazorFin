@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
 import type { Receipt } from '../api/types';
+import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { TypingIndicator } from '../components/ui/TypingIndicator';
@@ -145,7 +146,10 @@ export function ChatScreen({ route }: Props) {
               {item.role === 'user' ? (
                 <Text style={styles.userText}>{item.text}</Text>
               ) : (
-                renderCitation(item.text, item.receipts)
+                <>
+                  {renderCitation(item.text, item.receipts)}
+                  <InvestmentDisclaimer />
+                </>
               )}
             </Animated.View>
           )}

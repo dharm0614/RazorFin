@@ -98,6 +98,19 @@ export const auth = {
     const { data } = await api.post<{ message: string }>('/auth/resend-verification');
     return data;
   },
+
+  async registerDevice(payload: {
+    expo_token: string;
+    device_token: string;
+    platform: string;
+    app_version?: string;
+  }): Promise<{ success: boolean; message: string }> {
+    const { data } = await api.post<{ success: boolean; message: string }>(
+      '/auth/register-device',
+      payload
+    );
+    return data;
+  },
 };
 
 export const portfolio = {

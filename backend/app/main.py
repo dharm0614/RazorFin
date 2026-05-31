@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 
 from backend.app.api import (
     alert_routes,
@@ -14,6 +16,7 @@ from backend.app.api import (
     chat_routes,
     company_routes,
     credits_routes,
+    debug_routes,
     insider_routes,
     plaid_routes,
     portfolio_routes,
@@ -56,6 +59,7 @@ app.include_router(company_routes.router, prefix="/companies")
 app.include_router(insider_routes.router, prefix="/insider")
 app.include_router(portfolio_routes.router, prefix="/portfolio")
 app.include_router(user_routes.router, prefix="/user")
+app.include_router(debug_routes.router, prefix="/debug")
 
 
 @app.get("/health")
@@ -65,3 +69,13 @@ async def health() -> dict[str, str]:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "version": API_VERSION,
     }
+
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms_of_service() -> HTMLResponse:
+    return HTMLResponse((LEGAL_DIR / "terms.html").read_text(encoding="utf-8"))
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_policy() -> HTMLResponse:
+    return HTMLResponse((LEGAL_DIR / "privacy.html").read_text(encoding="utf-8"))

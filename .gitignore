@@ -1,4 +1,5 @@
 .env
+secrets/
 logs/
 venv/
 __pycache__/

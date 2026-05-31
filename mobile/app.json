@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "RazorFin",
+    "slug": "razorfin",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/logo.png",
@@ -13,22 +13,39 @@
       "backgroundColor": "#0a3d2a"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.razorfin.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "RazorFin does not use the camera.",
+        "NSPhotoLibraryUsageDescription": "RazorFin does not access your photo library.",
+        "NSFaceIDUsageDescription": "Use Face ID to securely log in to RazorFin."
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
+      "package": "com.razorfin.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0A3D2A"
       },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
-    },
-    "web": {
-      "favicon": "./assets/favicon.png"
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
-    ]
+      "@react-native-community/datetimepicker",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#0A3D2A"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "FILL_IN_AFTER_EAS_PROJECT_REGISTRATION"
+      }
+    }
   }
 }

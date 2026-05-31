@@ -12,3 +12,25 @@ export function navigateToLogin(): void {
     });
   }
 }
+
+export function navigateToAlertDetail(alertId: string, ticker?: string): void {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate('Main', {
+    screen: 'Home',
+    params: {
+      screen: 'AlertDetail',
+      params: { alertId, ticker },
+    },
+  });
+}
+
+export function navigateToCompanyProfile(ticker: string): void {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate('Main', {
+    screen: 'Home',
+    params: {
+      screen: 'CompanyProfile',
+      params: { ticker },
+    },
+  });
+}

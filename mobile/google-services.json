@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "792964946414",
+    "project_id": "razorfin-e4f31",
+    "storage_bucket": "razorfin-e4f31.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:792964946414:android:b9d9a7375043ef37f896ff",
+        "android_client_info": {
+          "package_name": "com.razorfin.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA7ThyxMl3lowImKQRd-p15HTRxgBDLrZ0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

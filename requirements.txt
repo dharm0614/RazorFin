@@ -78,6 +78,8 @@ pydantic-settings==2.14.1
 pydantic_core==2.46.4
 Pygments==2.20.0
 PyJWT==2.12.1
+firebase-admin==7.4.0
+h2==4.3.0
 beautifulsoup4==4.14.3
 lxml==6.0.2
 bcrypt==5.0.0
@@ -89,6 +91,7 @@ google-cloud-bigquery==3.40.1
 python-dotenv==1.2.2
 PyYAML==6.0.3
 redis==5.3.1
+resend==2.30.1
 regex==2026.5.9
 requests==2.34.2
 requests-toolbelt==1.0.0

@@ -1,16 +1,71 @@
-"""Send transactional email (verification). Logs link when SMTP is not configured."""
+"""Transactional email via Resend (verification and welcome)."""
 
 from __future__ import annotations
 
-import smtplib
-from email.message import EmailMessage
+import html
+import logging
+
+import resend
 
 from config import settings
+
+logger = logging.getLogger(__name__)
+
+_BRAND_GREEN = "#0A3D2A"
+_APP_STORE_URL = "https://apps.apple.com/app/razorfin"
+_GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.razorfin.app"
 
 
 def verification_link(token: str, *, base_url: str) -> str:
     base = base_url.rstrip("/")
     return f"{base}/auth/verify-email?token={token}"
+
+
+def _configure_resend() -> bool:
+    if not settings.resend_api_key:
+        return False
+    resend.api_key = settings.resend_api_key
+    return True
+
+
+def _from_address() -> str:
+    addr = (settings.resend_from_email or "onboarding@resend.dev").strip()
+    return f"RazorFin <{addr}>"
+
+
+def _send_html(*, to_email: str, subject: str, html_body: str) -> bool:
+    if not _configure_resend():
+        logger.warning(
+            "RESEND_API_KEY not configured; email to %s not sent (subject: %s)",
+            to_email,
+            subject,
+        )
+        return False
+
+    try:
+        resend.Emails.send(
+            {
+                "from": _from_address(),
+                "to": [to_email],
+                "subject": subject,
+                "html": html_body,
+            }
+        )
+        logger.info("Email sent to %s: %s", to_email, subject)
+        return True
+    except Exception as exc:
+        logger.exception("Email send failed to %s: %s", to_email, exc)
+        print(f"Email send failed: {exc}")
+        return False
+
+
+def _email_shell(*, body_html: str) -> str:
+    return f"""
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px;">
+        <h1 style="color: {_BRAND_GREEN}; font-size: 24px; margin-bottom: 8px;">RazorFin</h1>
+        {body_html}
+    </div>
+    """
 
 
 def send_verification_email(
@@ -19,33 +74,53 @@ def send_verification_email(
     first_name: str,
     token: str,
     public_base_url: str,
-) -> None:
-    link = verification_link(token, base_url=public_base_url)
-    subject = "Verify your RazorFin email"
-    body = (
-        f"Hi {first_name},\n\n"
-        "Thanks for signing up for RazorFin. Please verify your email address "
-        "by opening the link below:\n\n"
-        f"{link}\n\n"
-        "If you did not create an account, you can ignore this message.\n"
+) -> bool:
+    """Send verification email after registration or resend."""
+    verification_url = verification_link(token, base_url=public_base_url)
+    safe_name = html.escape(first_name)
+    safe_url = html.escape(verification_url)
+
+    body = f"""
+        <p style="color: #333; font-size: 16px;">Hi {safe_name},</p>
+        <p style="color: #333; font-size: 16px;">Please verify your email address to complete your RazorFin registration.</p>
+        <a href="{safe_url}" style="display: inline-block; background-color: {_BRAND_GREEN}; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; margin: 20px 0;">Verify Email Address</a>
+        <p style="color: #666; font-size: 14px; margin-top: 24px;">If the button doesn't work, copy and paste this link into your browser:</p>
+        <p style="color: {_BRAND_GREEN}; font-size: 14px; word-break: break-all;">{safe_url}</p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 32px 0;">
+        <p style="color: #999; font-size: 12px;">If you did not create a RazorFin account you can safely ignore this email.</p>
+    """
+
+    sent = _send_html(
+        to_email=to_email,
+        subject="Verify your RazorFin account",
+        html_body=_email_shell(body_html=body),
     )
-
-    if not settings.smtp_host:
+    if not sent:
         print(
-            f"[RazorFin] Email verification for {to_email} (SMTP not configured):\n  {link}"
+            f"[RazorFin] Verification link for {to_email} (Resend not configured):\n"
+            f"  {verification_url}"
         )
-        return
+    return sent
 
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = settings.smtp_from or settings.smtp_user or "noreply@razorfin.com"
-    msg["To"] = to_email
-    msg.set_content(body)
 
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
-        server.starttls()
-        if settings.smtp_user and settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password)
-        server.send_message(msg)
+def send_welcome_email(*, to_email: str, first_name: str) -> bool:
+    """Send welcome email after successful email verification."""
+    safe_name = html.escape(first_name)
+    app_store = html.escape(_APP_STORE_URL)
+    play_store = html.escape(_GOOGLE_PLAY_URL)
 
-    print(f"[RazorFin] Verification email sent to {to_email}")
+    body = f"""
+        <p style="color: #333; font-size: 16px;">Hi {safe_name},</p>
+        <p style="color: #333; font-size: 16px;">Your account is verified. Download the app and connect your portfolio to get started.</p>
+        <p style="margin: 24px 0;">
+            <a href="{app_store}" style="display: inline-block; background-color: {_BRAND_GREEN}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 15px; font-weight: bold; margin-right: 12px;">App Store</a>
+            <a href="{play_store}" style="display: inline-block; background-color: #333; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 15px; font-weight: bold;">Google Play</a>
+        </p>
+        <p style="color: #666; font-size: 14px;">Store links are placeholders until the apps are published.</p>
+    """
+
+    return _send_html(
+        to_email=to_email,
+        subject="Welcome to RazorFin",
+        html_body=_email_shell(body_html=body),
+    )

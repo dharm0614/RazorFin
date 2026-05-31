@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
@@ -29,7 +31,7 @@ export type SearchStackParamList = {
 };
 
 export type MainTabParamList = {
-  Home: undefined;
+  Home: NavigatorScreenParams<HomeStackParamList> | undefined;
   Alerts: undefined;
   Search: undefined;
   Settings: undefined;
@@ -46,6 +48,6 @@ export type RootStackParamList = {
   Auth: undefined;
   EmailVerification: undefined;
   Onboarding: undefined;
-  Main: undefined;
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
   CardEntry: { plan: 'gold' | 'platinum'; fromOnboarding?: boolean };
 };

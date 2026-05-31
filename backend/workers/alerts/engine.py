@@ -10,10 +10,11 @@ from uuid import UUID
 from sqlalchemy import desc, select
 
 from backend.app.database import AsyncSessionLocal
-from backend.app.models import Alert, Chunk, Filing, Holding, Portfolio
+from backend.app.models import Alert, Chunk, Company, Filing, Holding, Portfolio
+from backend.services.analytics import schedule_log_alert_event
 from backend.workers.alerts.delta import compare_filings
 from backend.workers.alerts.materiality import filter_material_changes
-from backend.workers.alerts.push import send_alert_push
+from backend.services.push_notifications import send_push_notification
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,20 @@ async def _previous_filing_id(
         result = await session.execute(query.limit(1))
         prev = result.scalar_one_or_none()
     return prev.id if prev else None
+
+
+async def _days_before_earnings(ticker: str) -> Optional[int]:
+    async with AsyncSessionLocal() as session:
+        company = await session.scalar(
+            select(Company).where(Company.ticker == ticker.upper())
+        )
+    if not company or not company.expected_earnings_date:
+        return None
+    now = datetime.now(timezone.utc)
+    earnings = company.expected_earnings_date
+    if earnings.tzinfo is None:
+        earnings = earnings.replace(tzinfo=timezone.utc)
+    return max(0, (earnings - now).days)
 
 
 async def _subscriber_user_ids(ticker: str) -> list[UUID]:
@@ -122,6 +137,7 @@ async def process_new_filing_alert(
         return summary
 
     user_ids = await _subscriber_user_ids(ticker)
+    days_before = await _days_before_earnings(ticker)
     if not user_ids:
         logger.info(
             "Material changes found for %s but no subscribers hold this ticker",
@@ -159,14 +175,27 @@ async def process_new_filing_alert(
                 await session.commit()
 
             alerts_created += 1
-            pushes = await send_alert_push(
+            push_result = await send_push_notification(
                 user_id=user_id,
-                alert_id=alert_id,
+                title=f"{ticker} — {filing_type}",
+                body="Material changes detected. Tap to view.",
+                data={
+                    "alert_id": str(alert_id),
+                    "ticker": ticker,
+                    "filing_type": filing_type,
+                    "type": "filing_alert",
+                },
+            )
+            pushes_sent += push_result.get("sent", 0)
+
+            schedule_log_alert_event(
+                user_id=str(user_id),
                 ticker=ticker,
                 filing_type=filing_type,
-                summary=change.get("explanation") or "",
+                days_before_earnings=days_before,
+                material_changes_detected=True,
+                alert_id=str(alert_id),
             )
-            pushes_sent += pushes
 
     summary["alerts_created"] = alerts_created
     summary["subscribers_notified"] = len(user_ids)

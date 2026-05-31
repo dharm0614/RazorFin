@@ -74,12 +74,41 @@ class Settings(BaseSettings):
     internal_api_key: str | None = Field(default=None, alias="INTERNAL_API_KEY")
     app_public_url: str | None = Field(default=None, alias="APP_PUBLIC_URL")
 
-    # Email (optional — verification links are logged if SMTP is not configured)
+    # Resend (optional — preferred over SMTP when RESEND_API_KEY is set)
+    resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
+    resend_from_email: str | None = Field(
+        default="onboarding@resend.dev", alias="RESEND_FROM_EMAIL"
+    )
+
+    # Email (optional — verification links are logged if neither Resend nor SMTP is configured)
     smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
     smtp_user: str | None = Field(default=None, alias="SMTP_USER")
     smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
     smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+
+    # Push notifications (APNs + Firebase)
+    apns_key_id: str | None = Field(default=None, alias="APNS_KEY_ID")
+    apns_team_id: str | None = Field(default=None, alias="APNS_TEAM_ID")
+    apns_bundle_id: str = Field(default="com.razorfin.app", alias="APNS_BUNDLE_ID")
+    apns_key_path: str | None = Field(default=None, alias="APNS_KEY_PATH")
+    apns_host: str = Field(
+        default="https://api.sandbox.push.apple.com", alias="APNS_HOST"
+    )
+    firebase_project_id: str | None = Field(default=None, alias="FIREBASE_PROJECT_ID")
+    firebase_credentials: str | None = Field(default=None, alias="FIREBASE_CREDENTIALS")
+    google_application_credentials: str | None = Field(
+        default=None, alias="GOOGLE_APPLICATION_CREDENTIALS"
+    )
+
+    # BigQuery behavioral analytics
+    bigquery_project_id: str = Field(
+        default="razorfin-analytics", alias="BIGQUERY_PROJECT_ID"
+    )
+    bigquery_dataset: str = Field(
+        default="subscriber_behavior", alias="BIGQUERY_DATASET"
+    )
+    bigquery_credentials: str | None = Field(default=None, alias="BIGQUERY_CREDENTIALS")
 
     @property
     def plaid_secret(self) -> str | None:

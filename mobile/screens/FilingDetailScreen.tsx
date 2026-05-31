@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { companies } from '../api/client';
 import type { FilingDetail, Receipt } from '../api/types';
+import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
@@ -153,6 +154,8 @@ export function FilingDetailScreen({ route, navigation }: Props) {
             <Text style={styles.primaryBtnText}>Ask AI About This</Text>
           </PressableScale>
         </View>
+
+        <InvestmentDisclaimer style={styles.disclaimer} />
       </ScrollView>
     </View>
   );
@@ -273,5 +276,9 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontWeight: '600',
     color: colors.white,
+  },
+  disclaimer: {
+    marginHorizontal: spacing.base,
+    marginTop: spacing.lg,
   },
 });

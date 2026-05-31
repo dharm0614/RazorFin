@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 import string
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -23,8 +23,8 @@ from backend.app.auth import (
 )
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
-from backend.app.email_service import send_verification_email
-from backend.app.models import Credit, Portfolio, Subscription, User
+from backend.app.email_service import send_verification_email, send_welcome_email
+from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
 from config import settings
 
 stripe.api_key = settings.stripe_secret_key
@@ -73,6 +73,18 @@ class VerificationStatusResponse(BaseModel):
 
 class VerifyEmailResponse(BaseModel):
     email_verified: bool
+    message: str
+
+
+class RegisterDeviceRequest(BaseModel):
+    expo_token: str = Field(min_length=1)
+    device_token: str = Field(min_length=1)
+    platform: str = Field(min_length=2, max_length=50)
+    app_version: Optional[str] = None
+
+
+class RegisterDeviceResponse(BaseModel):
+    success: bool
     message: str
 
 
@@ -268,6 +280,49 @@ async def resend_verification(
     return {"message": "Verification email sent"}
 
 
+@router.post("/register-device", response_model=RegisterDeviceResponse)
+async def register_device(
+    body: RegisterDeviceRequest,
+    current: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RegisterDeviceResponse:
+    platform_raw = body.platform.strip().lower()
+    if platform_raw in ("ios", "iphone", "apple"):
+        platform = "iOS"
+    elif platform_raw == "android":
+        platform = "Android"
+    else:
+        platform = body.platform.strip()
+
+    existing = await db.scalar(
+        select(DeviceToken).where(
+            DeviceToken.user_id == current.id,
+            DeviceToken.platform == platform,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    if existing:
+        existing.expo_token = body.expo_token.strip()
+        existing.device_token = body.device_token.strip()
+        existing.token = body.device_token.strip()
+        existing.app_version = body.app_version
+        existing.updated_at = now
+    else:
+        db.add(
+            DeviceToken(
+                user_id=current.id,
+                expo_token=body.expo_token.strip(),
+                device_token=body.device_token.strip(),
+                token=body.device_token.strip(),
+                platform=platform,
+                app_version=body.app_version,
+                updated_at=now,
+            )
+        )
+    await db.commit()
+    return RegisterDeviceResponse(success=True, message="Device registered")
+
+
 @router.get("/verify-email", response_model=VerifyEmailResponse)
 async def verify_email(
     token: str = Query(..., min_length=10),
@@ -285,6 +340,11 @@ async def verify_email(
     user.email_verified = True
     user.email_verification_token = None
     await db.commit()
+
+    send_welcome_email(
+        to_email=user.email,
+        first_name=user.first_name or "there",
+    )
 
     return VerifyEmailResponse(
         email_verified=True,

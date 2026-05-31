@@ -1,0 +1,11 @@
+.env
+.env.*
+secrets/
+venv/
+logs/
+.git/
+mobile/node_modules/
+**/__pycache__
+**/*.pyc
+.cursor/
+*.pem

@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from backend.app.bigquery_client import log_alert_interaction
 from backend.app.database import AsyncSessionLocal
 from backend.app.models import Alert, Holding, InsiderTransaction, Portfolio
-from backend.workers.alerts.push import send_alert_push
+from backend.services.push_notifications import send_push_notification
 from backend.app.models import Chunk
 from backend.app.pinecone_client import ensure_embedding_index, get_index
 from backend.workers.insider.monitor import Form4Transaction
@@ -175,8 +175,8 @@ async def process_insider_alert(
         logger.info("No subscribers hold %s for insider alert", parsed.ticker)
         return result
 
-    title = f"{parsed.ticker} Insider Transaction"
-    body = _push_body(parsed)
+    title = f"{parsed.ticker} — Insider Transaction"
+    body = "Executive activity detected. Tap to view."
     now = datetime.now(timezone.utc)
     raw_old = parsed.raw_xml[:20000] if parsed.raw_xml else ""
     raw_new = json.dumps(
@@ -215,16 +215,17 @@ async def process_insider_alert(
             await session.commit()
             result["alerts_created"] += 1
 
-        pushes = await send_alert_push(
-            user_id,
-            alert_id,
-            parsed.ticker,
-            "insider",
-            summary,
+        push_result = await send_push_notification(
+            user_id=user_id,
             title=title,
             body=body,
+            data={
+                "alert_id": str(alert_id),
+                "ticker": parsed.ticker,
+                "type": "insider_alert",
+            },
         )
-        result["pushes_sent"] += pushes
+        result["pushes_sent"] += push_result.get("sent", 0)
 
         log_alert_interaction(
             user_id=user_id,

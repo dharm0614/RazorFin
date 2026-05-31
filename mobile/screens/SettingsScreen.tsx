@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 
 import { subscriptions } from '../api/client';
+import { PRIVACY_URL, TERMS_URL } from '../config';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -172,11 +173,11 @@ export function SettingsScreen() {
       <Group>
         <LinkRow
           label="Privacy Policy"
-          onPress={() => Linking.openURL('https://razorfin.com/privacy')}
+          onPress={() => Linking.openURL(PRIVACY_URL)}
         />
         <LinkRow
           label="Terms of Service"
-          onPress={() => Linking.openURL('https://razorfin.com/terms')}
+          onPress={() => Linking.openURL(TERMS_URL)}
         />
         <LinkRow
           label="Contact Support"

@@ -6,12 +6,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './context/AuthContext';
 import { colors } from './constants/theme';
 import { AppNavigator } from './navigation/AppNavigator';
+import { PushNotificationHandler } from './components/PushNotificationHandler';
 
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.primaryDark }}>
       <SafeAreaProvider>
         <AuthProvider>
+          <PushNotificationHandler />
           <AppNavigator />
           <StatusBar style="light" backgroundColor={colors.primaryDark} />
         </AuthProvider>

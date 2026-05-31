@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from backend.app.auth import get_active_subscriber
-from backend.app.bigquery_client import log_query_event
 from backend.app.credits_service import deduct_credit, get_or_create_credits, get_user_plan_type
 from backend.app.database import get_db
 from backend.app.models import Company, User
 from backend.app.rag.pipeline import run_rag_query
+from backend.services.analytics import log_query_event
 
 router = APIRouter(tags=["chat"])
 
@@ -52,9 +54,16 @@ async def _days_before_earnings(
     return max(0, (earnings - now).days)
 
 
+def _source_type_label(source_types: Optional[list[str]]) -> str:
+    if not source_types:
+        return "all"
+    return ",".join(source_types)
+
+
 @router.post("/query", response_model=ChatQueryResponse)
 async def chat_query(
     body: ChatQueryRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_active_subscriber),
     db: AsyncSession = Depends(get_db),
 ) -> ChatQueryResponse:
@@ -80,8 +89,9 @@ async def chat_query(
         await db.commit()
 
     days_before = await _days_before_earnings(db, ticker)
-    session_id = uuid4()
+    source_type = _source_type_label(body.source_types)
 
+    start = time.perf_counter()
     rag_result = await run_rag_query(
         question=body.question,
         ticker=ticker,
@@ -89,16 +99,17 @@ async def chat_query(
         filing_type=body.filing_type,
         source_types=body.source_types,
     )
+    response_time_ms = int((time.perf_counter() - start) * 1000)
 
-    now = datetime.now(timezone.utc)
-    log_query_event(
-        user_id=user.id,
-        ticker=ticker,
-        question=body.question,
-        timestamp=now,
-        days_before_earnings=days_before,
-        session_id=session_id,
-        market="US",
+    background_tasks.add_task(
+        log_query_event,
+        str(user.id),
+        ticker,
+        body.question,
+        days_before,
+        body.filing_type,
+        source_type,
+        response_time_ms,
     )
 
     return ChatQueryResponse(
