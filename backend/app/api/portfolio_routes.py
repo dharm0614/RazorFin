@@ -119,7 +119,7 @@ async def get_portfolio_holdings(
     companies_result = await db.execute(
         select(Company).where(Company.ticker.in_(tickers))
     )
-    companies = {c.ticker: c for c in companies_result.scalars().all()}
+    companies = {c.ticker.upper(): c for c in companies_result.scalars().all()}
 
     unread_result = await db.execute(
         select(Alert.ticker, func.count())
@@ -138,7 +138,7 @@ async def get_portfolio_holdings(
 
     responses: list[HoldingResponse] = []
     for holding in holdings:
-        company = companies.get(holding.ticker)
+        company = companies.get(holding.ticker.upper())
         latest = latest_filings.get(holding.ticker.upper())
         alert = alert_map.get(latest.id) if latest else None
         has_changes = alert is not None

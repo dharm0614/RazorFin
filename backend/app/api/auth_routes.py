@@ -25,6 +25,7 @@ from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
 from backend.app.email_service import send_verification_email, send_welcome_email
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
+from backend.app.reviewer import is_apple_reviewer_user
 from config import settings
 
 stripe.api_key = settings.stripe_secret_key
@@ -111,10 +112,24 @@ async def _unique_referral_code(session: AsyncSession) -> str:
 
 
 def _latest_plan_type(user: User) -> Optional[str]:
+    if is_apple_reviewer_user(user):
+        return "platinum"
     if not user.subscriptions:
         return None
     sub = max(user.subscriptions, key=lambda s: s.id)
     return sub.plan_type
+
+
+def _effective_email_verified(user: User) -> bool:
+    if is_apple_reviewer_user(user):
+        return True
+    return user.email_verified
+
+
+def _effective_subscription_status(user: User) -> str:
+    if is_apple_reviewer_user(user):
+        return "active"
+    return user.subscription_status
 
 
 def _public_base_url(request: Request) -> str:
@@ -186,7 +201,7 @@ async def register(
     return AuthResponse(
         access_token=token,
         user_id=user.id,
-        email_verified=user.email_verified,
+        email_verified=_effective_email_verified(user),
     )
 
 
@@ -218,7 +233,7 @@ async def login(
     return AuthResponse(
         access_token=token,
         user_id=user.id,
-        email_verified=user.email_verified,
+        email_verified=_effective_email_verified(user),
     )
 
 
@@ -246,8 +261,8 @@ async def me(
         email=user.email,
         first_name=user.first_name,
         last_name=user.last_name,
-        email_verified=user.email_verified,
-        subscription_status=user.subscription_status,
+        email_verified=_effective_email_verified(user),
+        subscription_status=_effective_subscription_status(user),
         plan_type=_latest_plan_type(user),
         credits_remaining=credit.credits_remaining if credit else 0,
         referral_code=user.referral_code,
@@ -260,7 +275,7 @@ async def me(
 async def verification_status(
     user: User = Depends(get_current_user),
 ) -> VerificationStatusResponse:
-    return VerificationStatusResponse(email_verified=user.email_verified)
+    return VerificationStatusResponse(email_verified=_effective_email_verified(user))
 
 
 @router.post("/resend-verification")
