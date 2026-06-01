@@ -119,6 +119,20 @@ async def ensure_schema_updates() -> None:
             SELECT 1 FROM referral_codes WHERE code = 'DharmCreator06!4'
         )
         """,
+        "ALTER TABLE holdings ADD COLUMN IF NOT EXISTS date_added TIMESTAMPTZ",
+        "UPDATE holdings SET date_added = COALESCE(last_updated, NOW()) WHERE date_added IS NULL",
+        "ALTER TABLE alerts ADD COLUMN IF NOT EXISTS change_summary VARCHAR(500)",
+        "UPDATE alerts SET change_summary = LEFT(summary, 200) WHERE change_summary IS NULL AND summary IS NOT NULL AND material_changes_detected = TRUE",
+        """
+        CREATE TABLE IF NOT EXISTS earnings_briefs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            ticker VARCHAR(20) NOT NULL,
+            brief_content JSONB,
+            generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            earnings_date TIMESTAMPTZ
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_earnings_briefs_ticker ON earnings_briefs (ticker)",
     ]
     async with engine.begin() as conn:
         for stmt in statements:

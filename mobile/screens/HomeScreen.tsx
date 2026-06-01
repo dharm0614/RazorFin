@@ -16,8 +16,9 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { portfolio, alerts as alertsApi } from '../api/client';
-import type { Holding } from '../api/types';
+import type { Holding, PortfolioPulse } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
+import { PortfolioPulseCard } from '../components/PortfolioPulseCard';
 import { PlaidConnectBanner } from '../components/PlaidConnectBanner';
 import {
   PORTFOLIO_CHAT_BAR_HEIGHT,
@@ -50,6 +51,7 @@ export function HomeScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
+  const [pulse, setPulse] = useState<PortfolioPulse | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [newTicker, setNewTicker] = useState('');
   const [adding, setAdding] = useState(false);
@@ -61,11 +63,13 @@ export function HomeScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [data, alertRes] = await Promise.all([
+      const [data, alertRes, pulseRes] = await Promise.all([
         portfolio.holdings(),
         alertsApi.list(1, 20).catch(() => ({ items: [] })),
+        portfolio.pulse().catch(() => null),
       ]);
       setHoldings(data);
+      setPulse(pulseRes);
       setHasUnreadAlerts(alertRes.items.some((a) => !a.is_read));
     } catch {
       setHoldings([]);
@@ -160,6 +164,18 @@ export function HomeScreen({ navigation }: Props) {
     <>
       <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
       <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
+      {pulse ? (
+        <PortfolioPulseCard
+          pulse={pulse}
+          onPressChanges={() =>
+            navigation.getParent()?.navigate('Alerts', {
+              screen: 'AlertsMain',
+              params: { materialOnly: true },
+            })
+          }
+          onPressEarnings={() => navigationRef.navigate('EarningsCalendar')}
+        />
+      ) : null}
       {showPlaidBanner ? (
         <PlaidConnectBanner onPress={onConnectPlaid} loading={plaidLinking} />
       ) : null}
@@ -183,6 +199,13 @@ export function HomeScreen({ navigation }: Props) {
           <View style={{ flex: 1 }} />
           <PressableScale
             style={styles.bellBtn}
+            onPress={() => navigationRef.navigate('EarningsCalendar')}
+            scaleTo={0.95}
+          >
+            <Ionicons name="calendar-outline" size={20} color={colors.textPrimary} />
+          </PressableScale>
+          <PressableScale
+            style={[styles.bellBtn, { marginLeft: spacing.sm }]}
             onPress={() => navigation.getParent()?.navigate('Alerts')}
             scaleTo={0.95}
           >
@@ -241,6 +264,7 @@ export function HomeScreen({ navigation }: Props) {
                 latest_filing_id: item.latest_filing_id,
                 build_status: item.build_status,
                 data_status: item.data_status,
+                change_summary: item.change_summary,
               }}
               stock={prices[item.ticker.toUpperCase()]}
               priceLoading={pricesLoading && !prices[item.ticker.toUpperCase()]}

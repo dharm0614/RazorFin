@@ -44,8 +44,9 @@ function accentColor(item: AlertListItem): string {
   return colors.warning;
 }
 
-export function AlertsScreen({ navigation }: Props) {
+export function AlertsScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
+  const materialOnly = route.params?.materialOnly ?? false;
   const { requireTrial } = useTrial();
   const [alertItems, setAlertItems] = useState<AlertListItem[]>([]);
   const [holdings, setHoldings] = useState<Holding[]>([]);
@@ -55,7 +56,7 @@ export function AlertsScreen({ navigation }: Props) {
   const load = useCallback(async () => {
     try {
       const [alertRes, holdingsRes] = await Promise.all([
-        alerts.list(1, 100),
+        alerts.list(1, 100, materialOnly),
         portfolio.holdings(),
       ]);
       setAlertItems(alertRes.items);
@@ -67,7 +68,7 @@ export function AlertsScreen({ navigation }: Props) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [materialOnly]);
 
   useFocusEffect(
     useCallback(() => {

@@ -11,17 +11,17 @@ export type HomeStackParamList = {
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
   EarningsBrief: { ticker: string };
   TranscriptDetail: { ticker: string; transcriptId: string };
 };
 
 export type AlertsStackParamList = {
-  AlertsMain: undefined;
+  AlertsMain: { materialOnly?: boolean } | undefined;
   AlertDetail: { alertId: string; ticker?: string };
   CompanyProfile: { ticker: string };
   FilingDetail: { ticker: string; filingId: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
 };
 
 export type SearchStackParamList = {
@@ -29,12 +29,12 @@ export type SearchStackParamList = {
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
 };
 
 export type ChatStackParamList = {
   ChatHub: undefined;
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
 };
 
 export type MainTabParamList = {
@@ -58,4 +58,5 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   CardEntry: { plan: 'gold' | 'platinum'; fromOnboarding?: boolean };
   Settings: undefined;
+  EarningsCalendar: undefined;
 };

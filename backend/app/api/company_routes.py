@@ -19,11 +19,14 @@ from backend.app.auth import get_current_user
 from backend.app.database import get_db
 from backend.app.api.alert_routes import ReceiptItem
 from backend.app.filing_activity import latest_filing_activity, recent_filing_activity_rows
+from backend.app.filing_diff import word_level_diff
 from backend.app.rag.receipts import build_receipts
+from backend.app.since_added import since_added_alerts
 from backend.app.models import (
     Alert,
     Chunk,
     Company,
+    EarningsBrief,
     Filing,
     InsiderTransaction,
     Transcript,
@@ -84,9 +87,33 @@ class InsiderActivityItem(BaseModel):
     filer_title: Optional[str]
     transaction_type: str
     total_value: Optional[float]
+    shares_amount: Optional[float] = None
+    price_per_share: Optional[float] = None
     transaction_date: Optional[datetime]
     significance: Optional[str]
     summary: Optional[str]
+    is_plan: bool = False
+
+
+class InsiderSummary90d(BaseModel):
+    bought_shares: float
+    bought_value: float
+    sold_shares: float
+    sold_value: float
+
+
+class SinceAddedItem(BaseModel):
+    alert_id: str
+    filing_id: Optional[str]
+    filing_type: Optional[str]
+    filed_at: Optional[datetime]
+    summary: Optional[str]
+
+
+class SinceAddedSection(BaseModel):
+    date_added: datetime
+    items: list[SinceAddedItem]
+    empty_message: Optional[str] = None
 
 
 class CompanyProfileResponse(BaseModel):
@@ -108,17 +135,23 @@ class CompanyProfileResponse(BaseModel):
     recent_transcripts: list[RecentTranscriptItem]
     insider_activity: list[InsiderActivityItem]
     insider_sentiment: Optional[str]
+    insider_timeline: list[InsiderActivityItem]
+    insider_summary_90d: InsiderSummary90d
+    since_you_added: SinceAddedSection
 
 
 class EarningsBriefSection(BaseModel):
     title: str
     content: str
+    receipts: list[ReceiptItem] = []
 
 
 class EarningsBriefResponse(BaseModel):
     ticker: str
     generated_at: datetime
+    earnings_date: Optional[datetime] = None
     cached: bool
+    sections: list[EarningsBriefSection]
     what_changed: EarningsBriefSection
     questions_to_answer: EarningsBriefSection
     key_metrics: EarningsBriefSection
@@ -188,39 +221,97 @@ def _brief_cache_key(ticker: str) -> str:
 
 
 async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, Any]:
-    filings_result = await db.execute(
-        select(Filing)
-        .where(Filing.ticker == ticker, Filing.processing_status == "complete")
-        .order_by(desc(Filing.filed_at).nulls_last(), desc(Filing.id))
-        .limit(3)
-    )
-    filings = list(filings_result.scalars().all())
-    if not filings:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No processed filings found for {ticker}",
-        )
+    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    earnings_date = company.expected_earnings_date if company else None
 
-    filing_ids = [f.id for f in filings]
-    chunks_result = await db.execute(
-        select(Chunk)
-        .where(Chunk.filing_id.in_(filing_ids))
-        .order_by(Chunk.filing_id, Chunk.chunk_index)
-        .limit(80)
+    transcripts_result = await db.execute(
+        select(Transcript)
+        .where(Transcript.ticker == ticker)
+        .order_by(desc(Transcript.earnings_date).nulls_last())
+        .limit(4)
     )
-    chunks = list(chunks_result.scalars().all())
+    transcripts = list(transcripts_result.scalars().all())
+
+    latest_10q = await db.scalar(
+        select(Filing)
+        .where(
+            Filing.ticker == ticker,
+            Filing.filing_type.ilike("%10-Q%"),
+            Filing.processing_status == "complete",
+        )
+        .order_by(desc(Filing.filed_at).nulls_last())
+        .limit(1)
+    )
+
+    risk_text = ""
+    risk_receipts: list[dict[str, Any]] = []
+    if latest_10q:
+        risk_chunks = await db.execute(
+            select(Chunk)
+            .where(
+                Chunk.filing_id == latest_10q.id,
+                Chunk.section_name.ilike("%risk%"),
+            )
+            .order_by(Chunk.chunk_index)
+            .limit(6)
+        )
+        risk_rows = list(risk_chunks.scalars().all())
+        risk_text = "\n".join((c.raw_text or "")[:2000] for c in risk_rows)
+        if risk_rows:
+            filing_text = risk_text
+            built = await build_receipts(
+                [c.id for c in risk_rows[:3]], risk_rows, filing_text
+            )
+            risk_receipts = built
+
+    since_30d = datetime.now(timezone.utc) - timedelta(days=30)
+    insider_result = await db.execute(
+        select(InsiderTransaction)
+        .where(
+            InsiderTransaction.ticker == ticker,
+            InsiderTransaction.transaction_date >= since_30d,
+        )
+        .order_by(desc(InsiderTransaction.transaction_date).nulls_last())
+        .limit(20)
+    )
+    insiders = list(insider_result.scalars().all())
+    insider_lines = [
+        f"{r.filer_name} ({r.filer_title or '—'}): "
+        f"{'Buy' if (r.transaction_type or '').upper() == 'P' else 'Sell'} "
+        f"{r.shares_amount or 0} shares @ ${r.price_per_share or 0} "
+        f"= ${r.total_value or 0} on {r.transaction_date}"
+        for r in insiders
+    ]
+
+    alerts_result = await db.execute(
+        select(Alert)
+        .where(
+            Alert.ticker == ticker,
+            Alert.material_changes_detected.is_(True),
+        )
+        .order_by(desc(Alert.delivered_at).nulls_last())
+        .limit(5)
+    )
+    recent_changes = list(alerts_result.scalars().all())
 
     context_parts = [
-        f"Analyze upcoming earnings for {ticker} based on these SEC filing excerpts.",
-        "Identify exactly 3 specific things to watch for in the upcoming earnings call.",
+        f"Prepare a pre-earnings brief for {ticker}.",
+        f"Upcoming earnings date: {earnings_date or 'unknown'}.",
         "",
-        "FILING EXCERPTS:",
+        "LAST 4 QUARTERS EARNINGS TRANSCRIPT EXCERPTS:",
     ]
-    for chunk in chunks:
+    for t in transcripts:
+        excerpt = (t.prepared_remarks or t.qa_section or "")[:3000]
         context_parts.append(
-            f"\n[{chunk.section_name or 'General'} | filing {chunk.filing_id}]\n"
-            f"{(chunk.raw_text or '')[:2500]}"
+            f"\n[{t.fiscal_quarter or '?'} {t.fiscal_year or ''} | {t.earnings_date}]\n{excerpt}"
         )
+
+    context_parts.extend(["", "MOST RECENT 10-Q RISK FACTORS:", risk_text[:8000] or "None on file"])
+    context_parts.extend(["", "INSIDER FORM 4 (LAST 30 DAYS):"])
+    context_parts.extend(insider_lines or ["None on file"])
+    context_parts.extend(["", "RECENT MATERIAL FILING CHANGES:"])
+    for a in recent_changes:
+        context_parts.append(f"- {a.change_summary or a.summary}")
 
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
@@ -229,14 +320,17 @@ async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, A
     client = anthropic.AsyncAnthropic(api_key=api_key)
     response = await client.messages.create(
         model=ANTHROPIC_MODEL,
-        max_tokens=1500,
+        max_tokens=2500,
         system=(
             "You are a forensic financial analyst preparing a pre-earnings brief. "
-            "Respond with three clearly labeled sections using these exact headers on their own lines:\n"
-            "WHAT CHANGED IN RECENT FILINGS:\n"
-            "QUESTIONS THE EARNINGS CALL SHOULD ANSWER:\n"
-            "KEY METRICS TO COMPARE:\n"
-            "Be specific and cite filing evidence."
+            "Respond with exactly five sections using these headers on their own lines:\n"
+            "WHAT MANAGEMENT GUIDED LAST QUARTER:\n"
+            "WHAT ACTUALLY HAPPENED VS PRIOR GUIDANCE:\n"
+            "KEY RISK FACTORS TO WATCH:\n"
+            "INSIDER ACTIVITY BEFORE EARNINGS:\n"
+            "WHAT TO LISTEN FOR ON THE CALL:\n"
+            "Be specific. Quote guidance language where possible. "
+            "For 'What to listen for', give exactly 3 bullet points based on filing language changes."
         ),
         messages=[{"role": "user", "content": "\n".join(context_parts)}],
     )
@@ -247,32 +341,88 @@ async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, A
         match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
         return match.group(1).strip() if match else fallback
 
+    section_defs = [
+        ("What management guided last quarter", "WHAT MANAGEMENT GUIDED LAST QUARTER:", "Review the most recent earnings call for guidance language."),
+        ("What actually happened vs prior guidance", "WHAT ACTUALLY HAPPENED VS PRIOR GUIDANCE:", "Compare prior guidance to the latest 10-Q results."),
+        ("Key risk factors to watch", "KEY RISK FACTORS TO WATCH:", "Review risk factor expansions in the latest 10-Q."),
+        ("Insider activity before earnings", "INSIDER ACTIVITY BEFORE EARNINGS:", "No significant insider activity in the last 30 days." if not insiders else "\n".join(insider_lines)),
+        ("What to listen for on the call", "WHAT TO LISTEN FOR ON THE CALL:", "Monitor guidance updates, margin trends, and risk factor themes."),
+    ]
+
+    sections = []
+    for title, header, fallback in section_defs:
+        content = _section(header, fallback)
+        receipts = risk_receipts if "risk" in title.lower() else []
+        sections.append({"title": title, "content": content, "receipts": receipts})
+
+    generated_at = datetime.now(timezone.utc).isoformat()
     return {
         "ticker": ticker,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": generated_at,
+        "earnings_date": earnings_date.isoformat() if earnings_date else None,
         "cached": False,
-        "what_changed": {
-            "title": "What changed in recent filings",
-            "content": _section(
-                "WHAT CHANGED IN RECENT FILINGS:",
-                text[:600],
-            ),
-        },
-        "questions_to_answer": {
-            "title": "Questions the earnings call should answer",
-            "content": _section(
-                "QUESTIONS THE EARNINGS CALL SHOULD ANSWER:",
-                "Review management guidance and risk factor updates.",
-            ),
-        },
-        "key_metrics": {
-            "title": "Key metrics to compare",
-            "content": _section(
-                "KEY METRICS TO COMPARE:",
-                "Compare revenue growth, margins, and cash flow to prior quarter.",
-            ),
-        },
+        "sections": sections,
+        "what_changed": sections[0],
+        "questions_to_answer": sections[4],
+        "key_metrics": sections[1],
     }
+
+
+def _brief_from_stored(data: dict[str, Any], cached: bool) -> EarningsBriefResponse:
+    sections_raw = data.get("sections") or []
+    sections = [
+        EarningsBriefSection(
+            title=s["title"],
+            content=s["content"],
+            receipts=[ReceiptItem(**r) for r in s.get("receipts", [])],
+        )
+        for s in sections_raw
+    ]
+    if not sections:
+        sections = [
+            EarningsBriefSection(**data["what_changed"]),
+            EarningsBriefSection(**data["questions_to_answer"]),
+            EarningsBriefSection(**data["key_metrics"]),
+        ]
+    earnings_raw = data.get("earnings_date")
+    earnings_dt = datetime.fromisoformat(earnings_raw) if earnings_raw else None
+    return EarningsBriefResponse(
+        ticker=data["ticker"],
+        generated_at=datetime.fromisoformat(data["generated_at"]),
+        earnings_date=earnings_dt,
+        cached=cached,
+        sections=sections,
+        what_changed=sections[0] if sections else EarningsBriefSection(title="", content=""),
+        questions_to_answer=sections[4] if len(sections) > 4 else EarningsBriefSection(title="", content=""),
+        key_metrics=sections[1] if len(sections) > 1 else EarningsBriefSection(title="", content=""),
+    )
+
+
+async def _load_db_brief(db: AsyncSession, ticker: str, earnings_date: Optional[datetime]) -> Optional[dict[str, Any]]:
+    query = select(EarningsBrief).where(EarningsBrief.ticker == ticker)
+    if earnings_date:
+        query = query.where(EarningsBrief.earnings_date == earnings_date)
+    query = query.order_by(desc(EarningsBrief.generated_at)).limit(1)
+    row = await db.scalar(query)
+    if row and row.brief_content:
+        return row.brief_content
+    return None
+
+
+async def _save_db_brief(
+    db: AsyncSession,
+    ticker: str,
+    brief: dict[str, Any],
+    earnings_date: Optional[datetime],
+) -> None:
+    row = EarningsBrief(
+        ticker=ticker,
+        brief_content=brief,
+        generated_at=datetime.fromisoformat(brief["generated_at"]),
+        earnings_date=earnings_date,
+    )
+    db.add(row)
+    await db.flush()
 
 
 @router.get("/{ticker}/profile", response_model=CompanyProfileResponse)
@@ -367,7 +517,37 @@ async def company_profile(
     sell_vol = sum(
         r.total_value or 0 for r in rows_90 if (r.transaction_type or "").upper() == "S"
     )
+    buy_shares = sum(
+        r.shares_amount or 0 for r in rows_90 if (r.transaction_type or "").upper() == "P"
+    )
+    sell_shares = sum(
+        r.shares_amount or 0 for r in rows_90 if (r.transaction_type or "").upper() == "S"
+    )
     insider_sentiment = "bullish" if buy_vol >= sell_vol else "bearish"
+    insider_summary_90d = InsiderSummary90d(
+        bought_shares=float(buy_shares),
+        bought_value=float(buy_vol),
+        sold_shares=float(sell_shares),
+        sold_value=float(sell_vol),
+    )
+
+    def _map_insider(row: InsiderTransaction) -> InsiderActivityItem:
+        ttype = (row.transaction_type or "").upper()
+        summary_lower = (row.summary or "").lower()
+        is_plan = "10b5" in summary_lower or (row.ownership_type or "").lower().find("10b5") >= 0
+        return InsiderActivityItem(
+            id=str(row.id),
+            filer_name=row.filer_name,
+            filer_title=row.filer_title,
+            transaction_type="Buy" if ttype == "P" else "Sell",
+            total_value=row.total_value,
+            shares_amount=row.shares_amount,
+            price_per_share=row.price_per_share,
+            transaction_date=row.transaction_date,
+            significance=row.significance,
+            summary=row.summary,
+            is_plan=is_plan,
+        )
 
     insider_result = await db.execute(
         select(InsiderTransaction)
@@ -378,19 +558,35 @@ async def company_profile(
         .order_by(desc(InsiderTransaction.transaction_date).nulls_last())
         .limit(5)
     )
-    insider_activity = [
-        InsiderActivityItem(
-            id=str(row.id),
-            filer_name=row.filer_name,
-            filer_title=row.filer_title,
-            transaction_type="Buy" if (row.transaction_type or "").upper() == "P" else "Sell",
-            total_value=row.total_value,
-            transaction_date=row.transaction_date,
-            significance=row.significance,
-            summary=row.summary,
+    insider_activity = [_map_insider(row) for row in insider_result.scalars().all()]
+
+    since_12m = datetime.now(timezone.utc) - timedelta(days=365)
+    timeline_result = await db.execute(
+        select(InsiderTransaction)
+        .where(
+            InsiderTransaction.ticker == ticker,
+            InsiderTransaction.transaction_date >= since_12m,
         )
-        for row in insider_result.scalars().all()
-    ]
+        .order_by(desc(InsiderTransaction.transaction_date).nulls_last())
+        .limit(60)
+    )
+    insider_timeline = [_map_insider(row) for row in timeline_result.scalars().all()]
+
+    date_added, since_rows = await since_added_alerts(db, user.id, ticker)
+    since_items = [SinceAddedItem(**row) for row in since_rows]
+    date_label = date_added.strftime("%b %d, %Y")
+    since_you_added = SinceAddedSection(
+        date_added=date_added,
+        items=since_items,
+        empty_message=(
+            None
+            if since_items
+            else (
+                f"No material changes detected since you added {ticker} on {date_label}. "
+                "Everything looks routine."
+            )
+        ),
+    )
 
     return CompanyProfileResponse(
         ticker=company.ticker,
@@ -411,6 +607,9 @@ async def company_profile(
         recent_transcripts=recent_transcripts,
         insider_activity=insider_activity,
         insider_sentiment=insider_sentiment,
+        insider_timeline=insider_timeline,
+        insider_summary_90d=insider_summary_90d,
+        since_you_added=since_you_added,
     )
 
 
@@ -556,30 +755,28 @@ async def earnings_brief(
 ) -> EarningsBriefResponse:
     _ = user
     ticker = ticker.upper()
+    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    if not company:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Company {ticker} not found")
+
+    earnings_date = company.expected_earnings_date
+    if earnings_date and earnings_date.tzinfo is None:
+        earnings_date = earnings_date.replace(tzinfo=timezone.utc)
+
+    db_cached = await _load_db_brief(db, ticker, earnings_date)
+    if db_cached:
+        return _brief_from_stored(db_cached, cached=True)
+
     redis = get_redis()
     cache_key = _brief_cache_key(ticker)
     cached = await redis.get(cache_key)
     if cached:
         raw = cached.decode("utf-8") if isinstance(cached, bytes) else cached
         data = json.loads(raw)
-        data["cached"] = True
-        return EarningsBriefResponse(
-            ticker=data["ticker"],
-            generated_at=datetime.fromisoformat(data["generated_at"]),
-            cached=True,
-            what_changed=EarningsBriefSection(**data["what_changed"]),
-            questions_to_answer=EarningsBriefSection(**data["questions_to_answer"]),
-            key_metrics=EarningsBriefSection(**data["key_metrics"]),
-        )
+        return _brief_from_stored(data, cached=True)
 
     brief = await _generate_earnings_brief(ticker, db)
     await redis.set(cache_key, json.dumps(brief), ex=EARNINGS_BRIEF_TTL_SECONDS)
+    await _save_db_brief(db, ticker, brief, earnings_date)
 
-    return EarningsBriefResponse(
-        ticker=brief["ticker"],
-        generated_at=datetime.fromisoformat(brief["generated_at"]),
-        cached=False,
-        what_changed=EarningsBriefSection(**brief["what_changed"]),
-        questions_to_answer=EarningsBriefSection(**brief["questions_to_answer"]),
-        key_metrics=EarningsBriefSection(**brief["key_metrics"]),
-    )
+    return _brief_from_stored(brief, cached=False)

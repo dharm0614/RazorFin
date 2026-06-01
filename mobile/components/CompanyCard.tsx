@@ -19,6 +19,7 @@ export interface CompanyCardData {
   latest_filing_id?: string | null;
   build_status?: string | null;
   data_status?: string | null;
+  change_summary?: string | null;
 }
 
 interface Props {
@@ -74,6 +75,14 @@ export function CompanyCard({
           <Text style={styles.name} numberOfLines={1}>
             {item.company_name ?? '—'}
           </Text>
+          {item.material_changes_detected && item.change_summary ? (
+            <Text style={styles.changePreview} numberOfLines={2}>
+              {item.change_summary}
+              {item.last_filing_type && item.last_filing_date
+                ? ` · ${item.last_filing_type} ${new Date(item.last_filing_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+                : ''}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.center}>
           {isFetching ? (
@@ -167,6 +176,13 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textTertiary,
     marginTop: 2,
+  },
+  changePreview: {
+    ...typography.caption,
+    color: colors.warning,
+    marginTop: 6,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   price: {
     fontSize: 20,

@@ -19,6 +19,15 @@ from backend.services.push_notifications import send_push_notification
 logger = logging.getLogger(__name__)
 
 
+def _one_line_summary(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return None
+    line = text.strip().split("\n")[0].strip()
+    if len(line) > 200:
+        return line[:197] + "..."
+    return line
+
+
 async def _previous_filing_id(
     ticker: str,
     filing_type: Optional[str],
@@ -162,6 +171,7 @@ async def process_new_filing_alert(
                     filing_id=new_filing_id,
                     alert_type=change.get("change_type"),
                     summary=change.get("explanation"),
+                    change_summary=_one_line_summary(change.get("explanation")),
                     old_text=change.get("old_text"),
                     new_text=change.get("new_text"),
                     chunk_ids={"ids": chunk_ids},

@@ -14,7 +14,9 @@ import type {
   CompanySearchResult,
   CreateSubscriptionResponse,
   EarningsBrief,
+  EarningsCalendarItem,
   FilingDetail,
+  PortfolioPulse,
   InsiderActivityItem,
   TranscriptDetail,
   Holding,
@@ -135,12 +137,22 @@ export const portfolio = {
   async removeCompany(ticker: string): Promise<void> {
     await api.delete(`/portfolio/companies/${encodeURIComponent(ticker.trim().toUpperCase())}`);
   },
+
+  async pulse(): Promise<PortfolioPulse> {
+    const { data } = await api.get<PortfolioPulse>('/portfolio/pulse');
+    return data;
+  },
+
+  async earningsCalendar(): Promise<EarningsCalendarItem[]> {
+    const { data } = await api.get<EarningsCalendarItem[]>('/portfolio/earnings-calendar');
+    return data;
+  },
 };
 
 export const alerts = {
-  async list(page = 1, pageSize = 20): Promise<AlertListResponse> {
+  async list(page = 1, pageSize = 20, materialOnly = false): Promise<AlertListResponse> {
     const { data } = await api.get<AlertListResponse>('/alerts', {
-      params: { page, page_size: pageSize },
+      params: { page, page_size: pageSize, material_only: materialOnly || undefined },
     });
     return data;
   },
@@ -160,12 +172,14 @@ export const chat = {
   async query(
     question: string,
     ticker: string,
-    filingType?: string | null
+    filingType?: string | null,
+    filingId?: string | null
   ): Promise<ChatQueryResponse> {
     const { data } = await api.post<ChatQueryResponse>('/chat/query', {
       question,
       ticker,
       filing_type: filingType ?? null,
+      filing_id: filingId ?? null,
     });
     return data;
   },

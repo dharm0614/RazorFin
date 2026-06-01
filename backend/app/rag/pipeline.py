@@ -121,6 +121,7 @@ async def _query_pinecone(
     ticker: str,
     filing_type: Optional[str],
     source_types: list[str],
+    filing_id: Optional[str] = None,
 ) -> list[Any]:
     index = get_index()
     filters: dict[str, Any] = {
@@ -129,6 +130,8 @@ async def _query_pinecone(
     }
     if filing_type:
         filters["filing_type"] = {"$eq": filing_type}
+    if filing_id:
+        filters["filing_id"] = {"$eq": filing_id}
 
     result = await asyncio.to_thread(
         index.query,
@@ -177,6 +180,7 @@ async def run_rag_query(
     ticker: str,
     user_id: UUID,
     filing_type: Optional[str] = None,
+    filing_id: Optional[str] = None,
     source_types: Optional[Sequence[str]] = None,
     *,
     use_cache: bool = True,
@@ -188,16 +192,18 @@ async def run_rag_query(
     """
     _ = user_id
     resolved_sources = _normalize_source_types(source_types)
+    if filing_id:
+        resolved_sources = ["filing"]
 
     question_vector = await embed_question(question)
 
-    if use_cache:
+    if use_cache and not filing_id:
         cached = await get_cached_response(question_vector, ticker)
         if cached is not None:
             return cached
 
     matches = await _query_pinecone(
-        question_vector, ticker, filing_type, resolved_sources
+        question_vector, ticker, filing_type, resolved_sources, filing_id=filing_id
     )
     chunk_ids: list[UUID] = []
     for match in matches:

@@ -45,7 +45,7 @@ interface Message {
 }
 
 export function ChatScreen({ route }: Props) {
-  const { ticker, initialQuestion, autoFocus } = route.params;
+  const { ticker, initialQuestion, autoFocus, filingId, filingLabel } = route.params;
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
@@ -68,7 +68,7 @@ export function ChatScreen({ route }: Props) {
     setMessages((m) => [...m, userMsg]);
     setLoading(true);
     try {
-      const res = await chat.query(q, ticker);
+      const res = await chat.query(q, ticker, null, filingId ?? null);
       setMessages((m) => [
         ...m,
         {
@@ -134,6 +134,14 @@ export function ChatScreen({ route }: Props) {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
       <View style={styles.container}>
+        {filingLabel ? (
+          <View style={styles.contextBanner}>
+            <Ionicons name="document-text-outline" size={16} color={colors.primaryDark} />
+            <Text style={styles.contextText} numberOfLines={2}>
+              Asking about {filingLabel}
+            </Text>
+          </View>
+        ) : null}
         <FlatList
           data={messages}
           keyExtractor={(item) => item.id}
@@ -222,6 +230,17 @@ export function ChatScreen({ route }: Props) {
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1 },
+  contextBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.inputBackground,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
+  },
+  contextText: { ...typography.caption, flex: 1, color: colors.textSecondary },
   bubble: {
     maxWidth: '85%',
     paddingHorizontal: spacing.md,

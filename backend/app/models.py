@@ -160,6 +160,7 @@ class Holding(Base):
     quantity: Mapped[Optional[float]] = mapped_column(Float)
     market_value: Mapped[Optional[float]] = mapped_column(Float)
     last_updated: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    date_added: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     portfolio: Mapped["Portfolio"] = relationship(back_populates="holdings")
 
@@ -347,6 +348,7 @@ class Alert(Base):
     material_changes_detected: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    change_summary: Mapped[Optional[str]] = mapped_column(String(500))
 
     user: Mapped["User"] = relationship(back_populates="alerts")
     filing: Mapped[Optional["Filing"]] = relationship(back_populates="alerts")
@@ -467,6 +469,21 @@ class HealthScore(Base):
     component_scores: Mapped[Optional[dict]] = mapped_column(JSONB)
 
     filing: Mapped[Optional["Filing"]] = relationship(back_populates="health_scores")
+
+
+class EarningsBrief(Base):
+    __tablename__ = "earnings_briefs"
+    __table_args__ = (Index("ix_earnings_briefs_ticker", "ticker"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ticker: Mapped[str] = mapped_column(String(20), nullable=False)
+    brief_content: Mapped[Optional[dict]] = mapped_column(JSONB)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    earnings_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class DeviceToken(Base):

@@ -17,6 +17,7 @@ from backend.app.api import (
     company_routes,
     credits_routes,
     debug_routes,
+    filing_routes,
     insider_routes,
     plaid_routes,
     portfolio_routes,
@@ -28,8 +29,15 @@ from backend.app.redis_client import close_redis
 API_VERSION = "1.0.0"
 
 
+async def _run_startup() -> None:
+    from backend.app.init_db import ensure_schema_updates
+
+    await ensure_schema_updates()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await _run_startup()
     yield
     await close_redis()
 
@@ -56,6 +64,7 @@ app.include_router(credits_routes.router, prefix="/credits")
 app.include_router(alert_routes.router, prefix="/alerts")
 app.include_router(chat_routes.router, prefix="/chat")
 app.include_router(company_routes.router, prefix="/companies")
+app.include_router(filing_routes.router, prefix="/filings")
 app.include_router(insider_routes.router, prefix="/insider")
 app.include_router(portfolio_routes.router, prefix="/portfolio")
 app.include_router(user_routes.router, prefix="/user")

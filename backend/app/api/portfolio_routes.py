@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -47,6 +47,22 @@ class HoldingResponse(BaseModel):
     unread_alert_count: int
     build_status: Optional[str]
     data_status: Optional[str]
+    change_summary: Optional[str] = None
+
+
+class PortfolioPulseResponse(BaseModel):
+    total_companies: int
+    filed_recently: int
+    material_changes: int
+    upcoming_earnings: int
+
+
+class EarningsCalendarItem(BaseModel):
+    ticker: str
+    company_name: Optional[str]
+    earnings_date: datetime
+    days_until: int
+    brief_available: bool
 
 
 class AddCompanyResponse(BaseModel):
@@ -114,6 +130,7 @@ async def _ensure_holding(
             quantity=0.0,
             market_value=0.0,
             last_updated=datetime.now(timezone.utc),
+            date_added=datetime.now(timezone.utc),
         )
         session.add(holding)
         await session.flush()
@@ -182,9 +199,100 @@ async def get_portfolio_holdings(
                 unread_alert_count=unread_map.get(holding.ticker, 0),
                 build_status=company.build_status if company else None,
                 data_status=company.data_status if company else None,
+                change_summary=(
+                    (alert.change_summary or alert.summary) if alert else None
+                ),
             )
         )
     return responses
+
+
+@router.get("/pulse", response_model=PortfolioPulseResponse)
+async def portfolio_pulse(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PortfolioPulseResponse:
+    holdings = await get_portfolio_holdings(user=user, db=db)
+    now = datetime.now(timezone.utc)
+    recent_cutoff = now - timedelta(days=30)
+    earnings_cutoff = now + timedelta(days=14)
+
+    filed_recently = sum(
+        1
+        for h in holdings
+        if h.last_filing_date and h.last_filing_date >= recent_cutoff
+    )
+    material_changes = sum(1 for h in holdings if h.material_changes_detected)
+
+    tickers = [h.ticker for h in holdings]
+    upcoming = 0
+    if tickers:
+        companies_result = await db.execute(
+            select(Company).where(Company.ticker.in_(tickers))
+        )
+        for company in companies_result.scalars().all():
+            ed = company.expected_earnings_date
+            if ed and ed.tzinfo is None:
+                ed = ed.replace(tzinfo=timezone.utc)
+            if ed and now <= ed <= earnings_cutoff:
+                upcoming += 1
+
+    return PortfolioPulseResponse(
+        total_companies=len(holdings),
+        filed_recently=filed_recently,
+        material_changes=material_changes,
+        upcoming_earnings=upcoming,
+    )
+
+
+@router.get("/earnings-calendar", response_model=list[EarningsCalendarItem])
+async def earnings_calendar(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EarningsCalendarItem]:
+    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
+    if not portfolio:
+        return []
+
+    result = await db.execute(
+        select(Holding).where(Holding.portfolio_id == portfolio.id)
+    )
+    holdings = list(result.scalars().all())
+    if not holdings:
+        return []
+
+    tickers = [h.ticker.upper() for h in holdings]
+    companies_result = await db.execute(
+        select(Company).where(Company.ticker.in_(tickers))
+    )
+    companies = {c.ticker.upper(): c for c in companies_result.scalars().all()}
+
+    now = datetime.now(timezone.utc)
+    horizon = now + timedelta(days=90)
+    items: list[EarningsCalendarItem] = []
+
+    for holding in holdings:
+        company = companies.get(holding.ticker.upper())
+        if not company or not company.expected_earnings_date:
+            continue
+        ed = company.expected_earnings_date
+        if ed.tzinfo is None:
+            ed = ed.replace(tzinfo=timezone.utc)
+        if ed < now or ed > horizon:
+            continue
+        days_until = max(0, (ed - now).days)
+        items.append(
+            EarningsCalendarItem(
+                ticker=holding.ticker,
+                company_name=holding.company_name or company.company_name,
+                earnings_date=ed,
+                days_until=days_until,
+                brief_available=days_until <= 14,
+            )
+        )
+
+    items.sort(key=lambda x: x.earnings_date)
+    return items
 
 
 @router.post("/companies/add", response_model=AddCompanyResponse)

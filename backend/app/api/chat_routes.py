@@ -26,6 +26,7 @@ class ChatQueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     ticker: str = Field(min_length=1, max_length=20)
     filing_type: Optional[str] = None
+    filing_id: Optional[str] = None
     source_types: Optional[list[str]] = None
 
 
@@ -97,6 +98,7 @@ async def chat_query(
         ticker=ticker,
         user_id=user.id,
         filing_type=body.filing_type,
+        filing_id=body.filing_id,
         source_types=body.source_types,
     )
     response_time_ms = int((time.perf_counter() - start) * 1000)

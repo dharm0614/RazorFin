@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -79,7 +80,7 @@ export function CompanyProfileScreen({
 
   const earningsSoon =
     profile.upcoming_earnings &&
-    new Date(profile.upcoming_earnings).getTime() - Date.now() < 30 * 86400000;
+    new Date(profile.upcoming_earnings).getTime() - Date.now() < 14 * 86400000;
 
   const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
 
@@ -167,6 +168,40 @@ export function CompanyProfileScreen({
         </Text>
       </Card>
 
+      {profile.since_you_added ? (
+        <View style={styles.activityCard}>
+          <Text style={styles.activityTitle}>Since You Added This</Text>
+          {profile.since_you_added.empty_message ? (
+            <Text style={styles.muted}>{profile.since_you_added.empty_message}</Text>
+          ) : (
+            profile.since_you_added.items.map((item) => (
+              <PressableScale
+                key={item.alert_id}
+                style={styles.historyRow}
+                onPress={() => openAlert(item.alert_id)}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.historyType}>
+                    {item.filing_type ?? 'Filing'} ·{' '}
+                    {item.filed_at
+                      ? new Date(item.filed_at).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : '—'}
+                  </Text>
+                  <Text style={styles.historyDate} numberOfLines={2}>
+                    {item.summary ?? 'Material change detected'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
+              </PressableScale>
+            ))
+          )}
+        </View>
+      ) : null}
+
       <Card
         title="Filing History"
         open={expanded === 'filings'}
@@ -223,39 +258,85 @@ export function CompanyProfileScreen({
         open={expanded === 'insider'}
         onPress={() => setExpanded(expanded === 'insider' ? null : 'insider')}
       >
-        {profile.insider_sentiment ? (
-          <View
-            style={[
-              styles.sentimentPill,
-              {
-                backgroundColor:
-                  profile.insider_sentiment === 'bullish' ? '#dcfce7' : '#fee2e2',
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.sentimentText,
-                {
-                  color: profile.insider_sentiment === 'bullish' ? COLORS.green : COLORS.red,
-                },
-              ]}
-            >
-              90-day net sentiment: {profile.insider_sentiment}
-            </Text>
-          </View>
+        {profile.insider_summary_90d ? (
+          <Text style={styles.insiderSummary}>
+            In the last 90 days insiders bought{' '}
+            {Math.round(profile.insider_summary_90d.bought_shares).toLocaleString()} shares worth $
+            {Math.round(profile.insider_summary_90d.bought_value).toLocaleString()} and sold{' '}
+            {Math.round(profile.insider_summary_90d.sold_shares).toLocaleString()} shares worth $
+            {Math.round(profile.insider_summary_90d.sold_value).toLocaleString()}.
+          </Text>
         ) : null}
+
+        {(profile.insider_timeline ?? []).length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.timelineScroll}
+            contentContainerStyle={styles.timelineContent}
+          >
+            {(profile.insider_timeline ?? []).map((item) => {
+              const val = item.total_value ?? 0;
+              const size = Math.min(28, Math.max(10, 10 + Math.sqrt(val) / 800));
+              const isBuy = item.transaction_type === 'Buy';
+              const color = item.is_plan
+                ? COLORS.gray600
+                : isBuy
+                  ? COLORS.green
+                  : COLORS.red;
+              return (
+                <View key={item.id} style={styles.timelineDotWrap}>
+                  <View
+                    style={[
+                      styles.timelineDot,
+                      {
+                        width: size,
+                        height: size,
+                        borderRadius: size / 2,
+                        backgroundColor: color,
+                      },
+                    ]}
+                  />
+                </View>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
         {(profile.insider_activity ?? []).length === 0 ? (
           <Text style={styles.muted}>No significant insider trades on file</Text>
         ) : (
           profile.insider_activity.map((item) => {
             const isBuy = item.transaction_type === 'Buy';
             return (
-              <View key={item.id} style={styles.insiderRow}>
+              <PressableScale
+                key={item.id}
+                style={styles.insiderRow}
+                onPress={() =>
+                  Alert.alert(
+                    item.filer_name ?? 'Insider transaction',
+                    [
+                      item.filer_title,
+                      item.summary,
+                      item.transaction_date
+                        ? new Date(item.transaction_date).toLocaleDateString()
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n')
+                  )
+                }
+              >
                 <View
                   style={[
                     styles.insiderDot,
-                    { backgroundColor: isBuy ? COLORS.green : COLORS.red },
+                    {
+                      backgroundColor: item.is_plan
+                        ? COLORS.gray600
+                        : isBuy
+                          ? COLORS.green
+                          : COLORS.red,
+                    },
                   ]}
                 />
                 <View style={styles.insiderBody}>
@@ -264,9 +345,15 @@ export function CompanyProfileScreen({
                     {item.filer_title ? ` · ${item.filer_title}` : ''}
                   </Text>
                   <Text style={styles.insiderAction}>
-                    {isBuy ? 'Open market purchase' : 'Disposition reported'}{' '}
+                    {item.is_plan
+                      ? '10b5-1 plan'
+                      : isBuy
+                        ? 'Open market purchase'
+                        : 'Open market sale'}{' '}
+                    · {item.shares_amount?.toLocaleString() ?? '—'} shares @ $
+                    {item.price_per_share?.toFixed(2) ?? '—'} · $
                     {item.total_value != null
-                      ? `$${item.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                      ? item.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })
                       : '—'}
                   </Text>
                   <Text style={styles.insiderDate}>
@@ -275,7 +362,7 @@ export function CompanyProfileScreen({
                       : '—'}
                   </Text>
                 </View>
-              </View>
+              </PressableScale>
             );
           })
         )}
@@ -550,4 +637,9 @@ const styles = StyleSheet.create({
   insiderName: { fontSize: 14, fontWeight: '600', color: COLORS.text },
   insiderAction: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginTop: 4 },
   insiderDate: { fontSize: 12, color: COLORS.gray600, marginTop: 4 },
+  insiderSummary: { fontSize: 14, lineHeight: 20, color: COLORS.text, marginBottom: 12 },
+  timelineScroll: { marginBottom: 12 },
+  timelineContent: { alignItems: 'center', paddingVertical: 8, gap: 6 },
+  timelineDotWrap: { marginHorizontal: 3 },
+  timelineDot: { opacity: 0.9 },
 });

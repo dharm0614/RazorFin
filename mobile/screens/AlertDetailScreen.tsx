@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { alerts } from '../api/client';
 import type { AlertDetail, Receipt } from '../api/types';
+import { DiffText } from '../components/DiffText';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
@@ -56,6 +57,7 @@ export function AlertDetailScreen({ route, navigation }: Props) {
   const { alertId, ticker } = route.params;
   const [alert, setAlert] = useState<AlertDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState<'diff' | 'source'>('diff');
 
   useEffect(() => {
     (async () => {
@@ -125,27 +127,48 @@ export function AlertDetailScreen({ route, navigation }: Props) {
           <Text style={styles.summaryText}>{alert.summary}</Text>
         </View>
 
-        <Text style={styles.sectionLabel}>Source Document</Text>
-
-        <View style={styles.receiptPrevious}>
-          <Text style={styles.receiptLabelPrev}>PREVIOUS</Text>
-          <Text style={styles.receiptBody}>{alert.old_text ?? '—'}</Text>
+        <View style={styles.toggleRow}>
+          <PressableScale
+            style={[styles.toggleBtn, viewMode === 'diff' && styles.toggleActive]}
+            onPress={() => setViewMode('diff')}
+          >
+            <Text style={[styles.toggleText, viewMode === 'diff' && styles.toggleTextActive]}>Diff View</Text>
+          </PressableScale>
+          <PressableScale
+            style={[styles.toggleBtn, viewMode === 'source' && styles.toggleActive]}
+            onPress={() => setViewMode('source')}
+          >
+            <Text style={[styles.toggleText, viewMode === 'source' && styles.toggleTextActive]}>Source View</Text>
+          </PressableScale>
         </View>
 
-        <View style={styles.receiptCurrent}>
-          <Text style={styles.receiptLabelCurr}>CURRENT</Text>
-          {newText ? (
-            <HighlightedText
-              text={newText}
-              highlightStart={highlight.start}
-              highlightEnd={highlight.end}
-              style={styles.receiptBody}
-              dimSurrounding
-            />
-          ) : (
-            <Text style={styles.receiptBody}>—</Text>
-          )}
-        </View>
+        {viewMode === 'diff' && (alert.diff_ops?.length ?? 0) > 0 ? (
+          <View style={styles.diffCard}>
+            <DiffText operations={alert.diff_ops!} />
+          </View>
+        ) : (
+          <>
+            <View style={styles.receiptPrevious}>
+              <Text style={styles.receiptLabelPrev}>PREVIOUS</Text>
+              <Text style={styles.receiptBody}>{alert.old_text ?? '—'}</Text>
+            </View>
+
+            <View style={styles.receiptCurrent}>
+              <Text style={styles.receiptLabelCurr}>CURRENT</Text>
+              {newText ? (
+                <HighlightedText
+                  text={newText}
+                  highlightStart={highlight.start}
+                  highlightEnd={highlight.end}
+                  style={styles.receiptBody}
+                  dimSurrounding
+                />
+              ) : (
+                <Text style={styles.receiptBody}>—</Text>
+              )}
+            </View>
+          </>
+        )}
 
         <View style={styles.btnRow}>
           <PressableScale
@@ -238,6 +261,36 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.base,
     marginTop: spacing.xl,
     marginBottom: spacing.md,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    marginHorizontal: spacing.base,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
+  toggleBtn: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  toggleActive: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
+  },
+  toggleText: { ...typography.caption, fontWeight: '600', color: colors.textSecondary },
+  toggleTextActive: { color: colors.white },
+  diffCard: {
+    marginHorizontal: spacing.base,
+    marginBottom: spacing.xl,
+    padding: spacing.base,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
   },
   receiptPrevious: {
     marginHorizontal: spacing.base,

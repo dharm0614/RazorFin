@@ -184,3 +184,22 @@ class FmpClient:
                 seen.add(key)
                 out.append(row)
         return out
+
+    async def earnings_calendar(
+        self,
+        from_date: str,
+        to_date: str,
+    ) -> list[dict[str, Any]]:
+        """Upcoming earnings dates from FMP (stable then legacy v3)."""
+        for path in ("/stable/earnings-calendar", "/api/v3/earning_calendar"):
+            try:
+                payload = await self.get_json(
+                    path,
+                    params={"from": from_date, "to": to_date},
+                )
+                rows = self._as_dict_rows(payload)
+                if rows:
+                    return rows
+            except httpx.HTTPStatusError:
+                continue
+        return []

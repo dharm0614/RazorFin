@@ -58,6 +58,7 @@ export interface Holding {
   unread_alert_count: number;
   build_status: string | null;
   data_status?: string | null;
+  change_summary?: string | null;
 }
 
 export interface FilingActivityItem {
@@ -123,6 +124,44 @@ export interface AlertDetail {
   delivered_at: string | null;
   opened_at: string | null;
   receipts: Receipt[];
+  filing_id?: string | null;
+  diff_ops?: { type: string; text: string }[];
+}
+
+export interface PortfolioPulse {
+  total_companies: number;
+  filed_recently: number;
+  material_changes: number;
+  upcoming_earnings: number;
+}
+
+export interface EarningsCalendarItem {
+  ticker: string;
+  company_name: string | null;
+  earnings_date: string;
+  days_until: number;
+  brief_available: boolean;
+}
+
+export interface SinceAddedItem {
+  alert_id: string;
+  filing_id: string | null;
+  filing_type: string | null;
+  filed_at: string | null;
+  summary: string | null;
+}
+
+export interface SinceAddedSection {
+  date_added: string;
+  items: SinceAddedItem[];
+  empty_message: string | null;
+}
+
+export interface InsiderSummary90d {
+  bought_shares: number;
+  bought_value: number;
+  sold_shares: number;
+  sold_value: number;
 }
 
 export interface ChatQueryResponse {
@@ -167,6 +206,9 @@ export interface CompanyProfile {
   recent_transcripts: RecentTranscript[];
   insider_activity: InsiderActivityItem[];
   insider_sentiment: string | null;
+  insider_timeline?: InsiderActivityItem[];
+  insider_summary_90d?: InsiderSummary90d;
+  since_you_added?: SinceAddedSection;
 }
 
 export interface RecentTranscript {
@@ -183,9 +225,12 @@ export interface InsiderActivityItem {
   filer_title: string | null;
   transaction_type: string;
   total_value: number | null;
+  shares_amount?: number | null;
+  price_per_share?: number | null;
   transaction_date: string | null;
   significance: string | null;
   summary: string | null;
+  is_plan?: boolean;
 }
 
 export interface TranscriptTurn {
@@ -208,10 +253,18 @@ export interface TranscriptDetail {
   turns: TranscriptTurn[];
 }
 
+export interface EarningsBriefSection {
+  title: string;
+  content: string;
+  receipts?: Receipt[];
+}
+
 export interface EarningsBrief {
   ticker: string;
   generated_at: string;
+  earnings_date?: string | null;
   cached: boolean;
+  sections: EarningsBriefSection[];
   what_changed: { title: string; content: string };
   questions_to_answer: { title: string; content: string };
   key_metrics: { title: string; content: string };

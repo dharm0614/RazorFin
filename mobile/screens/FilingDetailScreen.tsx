@@ -142,7 +142,9 @@ export function FilingDetailScreen({ route, navigation }: Props) {
                 !requireTrial(() =>
                   navigation.navigate('Chat', {
                     ticker,
-                    initialQuestion: `Summarize the ${filing.filing_type ?? 'filing'} filed ${subtext}`,
+                    filingId,
+                    filingLabel: `${filing.ticker} ${filing.filing_type ?? 'Filing'} ${subtext ?? ''}`.trim(),
+                    initialQuestion: `Summarize the key points in this filing`,
                   })
                 )
               ) {

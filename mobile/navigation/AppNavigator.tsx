@@ -18,6 +18,7 @@ import { ChatHubScreen } from '../screens/ChatHubScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CompanyProfileScreen } from '../screens/CompanyProfileScreen';
 import { EarningsBriefScreen } from '../screens/EarningsBriefScreen';
+import { EarningsCalendarScreen } from '../screens/EarningsCalendarScreen';
 import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { LandingScreen } from '../screens/LandingScreen';
@@ -275,6 +276,11 @@ function AuthenticatedNavigator() {
             title: 'Settings',
             headerStyle: { backgroundColor: colors.settingsGroupedBg },
           }}
+        />
+        <RootStack.Screen
+          name="EarningsCalendar"
+          component={EarningsCalendarScreen}
+          options={{ presentation: 'modal', headerShown: false }}
         />
       </RootStack.Navigator>
     </TrialProvider>

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.auth import get_current_user
 from backend.app.bigquery_client import log_alert_interaction
 from backend.app.database import get_db
+from backend.app.filing_diff import word_level_diff
 from backend.app.models import Alert, Chunk, Company, Filing, User
 from backend.app.rag.receipts import build_receipts
 
@@ -59,6 +60,8 @@ class AlertDetailResponse(BaseModel):
     delivered_at: Optional[datetime]
     opened_at: Optional[datetime]
     receipts: list[ReceiptItem]
+    filing_id: Optional[str] = None
+    diff_ops: list[dict[str, str]] = []
 
 
 def _truncate_summary(summary: Optional[str], limit: int = 150) -> Optional[str]:
@@ -97,6 +100,7 @@ async def _days_before_earnings(
 async def list_alerts(
     page: int = 1,
     page_size: int = 20,
+    material_only: bool = Query(False),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AlertListResponse:
@@ -104,12 +108,16 @@ async def list_alerts(
     page_size = max(1, min(page_size, 100))
     offset = (page - 1) * page_size
 
+    filters = [Alert.user_id == user.id]
+    if material_only:
+        filters.append(Alert.material_changes_detected.is_(True))
+
     total = await db.scalar(
-        select(func.count()).select_from(Alert).where(Alert.user_id == user.id)
+        select(func.count()).select_from(Alert).where(*filters)
     )
     result = await db.execute(
         select(Alert)
-        .where(Alert.user_id == user.id)
+        .where(*filters)
         .order_by(desc(Alert.delivered_at).nulls_last(), desc(Alert.id))
         .offset(offset)
         .limit(page_size)
@@ -194,6 +202,8 @@ async def get_alert(
         built = await build_receipts(chunk_ids, chunks, alert.summary or "")
         receipts = [ReceiptItem(**r) for r in built]
 
+    diff_ops = word_level_diff(alert.old_text or "", alert.new_text or "")
+
     return AlertDetailResponse(
         id=alert.id,
         ticker=alert.ticker,
@@ -205,6 +215,8 @@ async def get_alert(
         delivered_at=alert.delivered_at,
         opened_at=alert.opened_at,
         receipts=receipts,
+        filing_id=str(alert.filing_id) if alert.filing_id else None,
+        diff_ops=diff_ops,
     )
 
 
