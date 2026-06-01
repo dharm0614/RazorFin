@@ -75,17 +75,38 @@ async def _ensure_portfolio(session: AsyncSession, user_id) -> Portfolio:
     return portfolio
 
 
+async def _find_user_holding(
+    session: AsyncSession, user_id, ticker: str
+) -> Holding | None:
+    """Find a holding by user and ticker (case-insensitive)."""
+    normalized = ticker.strip().upper()
+    if not normalized:
+        return None
+    result = await session.execute(
+        select(Holding)
+        .join(Portfolio, Holding.portfolio_id == Portfolio.id)
+        .where(
+            Portfolio.user_id == user_id,
+            func.upper(Holding.ticker) == normalized,
+        )
+    )
+    return result.scalars().first()
+
+
 async def _ensure_holding(
     session: AsyncSession, portfolio_id, ticker: str
 ) -> Holding:
+    ticker = ticker.strip().upper()
     holding = await session.scalar(
         select(Holding).where(
             Holding.portfolio_id == portfolio_id,
-            Holding.ticker == ticker,
+            func.upper(Holding.ticker) == ticker,
         )
     )
     if holding is None:
-        company = await session.scalar(select(Company).where(Company.ticker == ticker))
+        company = await session.scalar(
+            select(Company).where(func.upper(Company.ticker) == ticker)
+        )
         holding = Holding(
             portfolio_id=portfolio_id,
             ticker=ticker,
@@ -95,6 +116,9 @@ async def _ensure_holding(
             last_updated=datetime.now(timezone.utc),
         )
         session.add(holding)
+        await session.flush()
+    elif holding.ticker != ticker:
+        holding.ticker = ticker
         await session.flush()
     return holding
 
@@ -170,7 +194,9 @@ async def add_company(
     db: AsyncSession = Depends(get_db),
 ) -> AddCompanyResponse:
     ticker = body.ticker.strip().upper()
-    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    company = await db.scalar(
+        select(Company).where(func.upper(Company.ticker) == ticker)
+    )
     filing_count = await count_filings_for_ticker(ticker)
 
     if company and filing_count >= 2 and company.data_status == "complete":
@@ -244,20 +270,7 @@ async def remove_company_from_portfolio(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    ticker = ticker.strip().upper()
-    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
-    if portfolio is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Holding not found",
-        )
-
-    holding = await db.scalar(
-        select(Holding).where(
-            Holding.portfolio_id == portfolio.id,
-            Holding.ticker == ticker,
-        )
-    )
+    holding = await _find_user_holding(db, user.id, ticker)
     if holding is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

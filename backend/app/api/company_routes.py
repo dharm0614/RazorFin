@@ -12,7 +12,7 @@ from uuid import UUID
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.auth import get_current_user
@@ -166,6 +166,7 @@ async def search_companies(
         select(Company)
         .where(
             or_(
+                func.upper(Company.ticker) == q_upper,
                 Company.ticker.ilike(ticker_prefix),
                 Company.ticker.ilike(f"%{q_upper}%"),
                 Company.company_name.ilike(name_contains),
