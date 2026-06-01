@@ -8,11 +8,13 @@ import { colors, screenTransition } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { TrialProvider } from '../context/TrialContext';
 import { useUnreadAlertCount } from '../hooks/useUnreadAlertCount';
-import { isOnboardingCompleted } from '../utils/onboardingStorage';
-import { subscribeOnboardingCompleted } from '../utils/onboardingGate';
+import { isOnboardingCompleted, setOnboardingCompleted } from '../utils/onboardingStorage';
+import { emitOnboardingCompleted, subscribeOnboardingCompleted } from '../utils/onboardingGate';
+import { isAppleReviewerEmail } from '../utils/reviewer';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
 import { AlertsScreen } from '../screens/AlertsScreen';
 import { CardEntryScreen } from '../screens/CardEntryScreen';
+import { ChatHubScreen } from '../screens/ChatHubScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CompanyProfileScreen } from '../screens/CompanyProfileScreen';
 import { EarningsBriefScreen } from '../screens/EarningsBriefScreen';
@@ -36,6 +38,7 @@ import type {
   MainTabParamList,
   RootStackParamList,
   SearchStackParamList,
+  ChatStackParamList,
 } from './types';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
@@ -43,6 +46,7 @@ const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
 const AlertsStack = createNativeStackNavigator<AlertsStackParamList>();
 const SearchStack = createNativeStackNavigator<SearchStackParamList>();
+const ChatStack = createNativeStackNavigator<ChatStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 function AuthNavigator() {
@@ -141,9 +145,35 @@ function SearchNavigator() {
   );
 }
 
+function ChatNavigator() {
+  return (
+    <ChatStack.Navigator screenOptions={stackScreenOptions}>
+      <ChatStack.Screen
+        name="ChatHub"
+        component={ChatHubScreen}
+        options={{ title: 'Chat', headerShown: false }}
+      />
+      <ChatStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
+    </ChatStack.Navigator>
+  );
+}
+
 function MainTabsNavigator() {
   const initialRouteName = consumeOpenSearchOnMain() ? 'Search' : 'Home';
   const unreadAlerts = useUnreadAlertCount();
+
+  useEffect(() => {
+    if (initialRouteName !== 'Home') return;
+    const t = setTimeout(() => {
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('Main', {
+          screen: 'Home',
+          params: { screen: 'Home' },
+        });
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [initialRouteName]);
 
   return (
     <Tab.Navigator
@@ -155,14 +185,15 @@ function MainTabsNavigator() {
         name="Home"
         component={HomeNavigator}
         options={{ title: 'Home', tabBarLabel: 'Home' }}
+        listeners={({ navigation: tabNav }) => ({
+          tabPress: () => {
+            tabNav.navigate('Home', { screen: 'Home' });
+          },
+        })}
       />
-      <Tab.Screen name="Alerts" component={AlertsNavigator} options={{ title: 'Alerts' }} />
       <Tab.Screen name="Search" component={SearchNavigator} options={{ title: 'Search' }} />
-      <Tab.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ headerShown: true, title: 'Settings', headerStyle: { backgroundColor: colors.settingsGroupedBg } }}
-      />
+      <Tab.Screen name="Alerts" component={AlertsNavigator} options={{ title: 'Alerts' }} />
+      <Tab.Screen name="Chat" component={ChatNavigator} options={{ title: 'Chat', tabBarLabel: 'Chat' }} />
     </Tab.Navigator>
   );
 }
@@ -181,6 +212,14 @@ function AuthenticatedNavigator() {
     const email = user.email;
     let cancelled = false;
     (async () => {
+      if (isAppleReviewerEmail(email)) {
+        await setOnboardingCompleted(email);
+        if (cancelled) return;
+        emitOnboardingCompleted();
+        setShowOnboarding(false);
+        setOnboardingChecked(true);
+        return;
+      }
       const done = await isOnboardingCompleted(email);
       if (cancelled) return;
       setShowOnboarding(!done);
@@ -224,6 +263,16 @@ function AuthenticatedNavigator() {
           name="CardEntry"
           component={CardEntryScreen}
           options={{ presentation: 'modal', headerShown: false }}
+        />
+        <RootStack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{
+            presentation: 'modal',
+            headerShown: true,
+            title: 'Settings',
+            headerStyle: { backgroundColor: colors.settingsGroupedBg },
+          }}
         />
       </RootStack.Navigator>
     </TrialProvider>

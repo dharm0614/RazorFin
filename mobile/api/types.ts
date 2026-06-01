@@ -12,6 +12,7 @@ export interface MeResponse {
   email_verified: boolean;
   subscription_status: string;
   plan_type: string | null;
+  has_active_subscription: boolean;
   credits_remaining: number;
   referral_code: string | null;
   plaid_connected: boolean;

@@ -96,5 +96,3 @@ export const ONBOARDING_SYNC_MESSAGES = [
   'Loading filing history.',
   'Analyzing recent changes.',
 ] as const;
-
-export const ONBOARDING_SUBSCRIBER_COUNT = '2,400+';

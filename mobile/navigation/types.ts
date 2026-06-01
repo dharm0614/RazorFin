@@ -30,11 +30,16 @@ export type SearchStackParamList = {
   Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
 };
 
+export type ChatStackParamList = {
+  ChatHub: undefined;
+  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
+};
+
 export type MainTabParamList = {
   Home: NavigatorScreenParams<HomeStackParamList> | undefined;
-  Alerts: undefined;
   Search: undefined;
-  Settings: undefined;
+  Alerts: undefined;
+  Chat: NavigatorScreenParams<ChatStackParamList> | undefined;
 };
 
 export type OnboardingStackParamList = {
@@ -50,4 +55,5 @@ export type RootStackParamList = {
   Onboarding: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   CardEntry: { plan: 'gold' | 'platinum'; fromOnboarding?: boolean };
+  Settings: undefined;
 };

@@ -10,9 +10,9 @@ import { PulsingBadge } from './PulsingBadge';
 
 const TAB_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   Home: 'home-outline',
-  Alerts: 'notifications-outline',
   Search: 'search-outline',
-  Settings: 'settings-outline',
+  Alerts: 'notifications-outline',
+  Chat: 'chatbubble-ellipses-outline',
 };
 
 interface Props extends BottomTabBarProps {
@@ -36,6 +36,10 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
         const color = isFocused ? colors.primaryDark : colors.textTertiary;
 
         const onPress = () => {
+          if (route.name === 'Home') {
+            navigation.navigate('Home', { screen: 'Home' });
+            return;
+          }
           const event = navigation.emit({
             type: 'tabPress',
             target: route.key,

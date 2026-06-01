@@ -117,6 +117,10 @@ async def create_reviewer() -> None:
 
         await session.commit()
 
+    from backend.app.init_db import ensure_schema_updates
+
+    await ensure_schema_updates()
+
     print("Apple reviewer account created successfully")
     print(f"Email: {email}")
     print(f"Password: {REVIEWER_PASSWORD}")

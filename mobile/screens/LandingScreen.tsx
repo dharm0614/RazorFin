@@ -60,7 +60,7 @@ export function LandingScreen({ navigation }: Props) {
             }}
             enableHaptic={false}
           >
-            <Text style={styles.primaryBtnText}>Start Free Trial</Text>
+            <Text style={styles.primaryBtnText}>Sign Up</Text>
           </PressableScale>
 
           <PressableScale
@@ -71,10 +71,8 @@ export function LandingScreen({ navigation }: Props) {
             }}
             enableHaptic={false}
           >
-            <Text style={styles.secondaryBtnText}>Sign In</Text>
+            <Text style={styles.secondaryBtnText}>Log In</Text>
           </PressableScale>
-
-          <Text style={styles.footer}>14-day free trial · Cancel anytime</Text>
         </View>
       </View>
     </LinearGradient>

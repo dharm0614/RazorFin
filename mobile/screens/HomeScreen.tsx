@@ -35,6 +35,7 @@ import { usePlaidLink } from '../hooks/usePlaidLink';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import type { HomeStackParamList } from '../navigation/types';
 import { displayFirstName, timeOfDayGreeting } from '../utils/format';
+import { navigationRef } from '../navigation/navigationRef';
 import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Home'>;
@@ -161,6 +162,13 @@ export function HomeScreen({ navigation }: Props) {
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
             {hasUnreadAlerts ? <View style={styles.bellDot} /> : null}
+          </PressableScale>
+          <PressableScale
+            style={[styles.bellBtn, { marginLeft: spacing.sm }]}
+            onPress={() => navigationRef.navigate('Settings')}
+            scaleTo={0.95}
+          >
+            <Ionicons name="settings-outline" size={20} color={colors.textPrimary} />
           </PressableScale>
         </View>
       </View>

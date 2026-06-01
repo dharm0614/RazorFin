@@ -13,6 +13,7 @@ import type { CompanyProfile, FilingActivityItem } from '../api/types';
 import { COLORS } from '../config';
 import { FilingActivityIndicator } from '../components/FilingActivityIndicator';
 import { PressableScale } from '../components/ui/PressableScale';
+import { Ionicons } from '@expo/vector-icons';
 import { useTrial } from '../context/TrialContext';
 import {
   UNREAD_BADGE_COLOR,
@@ -171,12 +172,20 @@ export function CompanyProfileScreen({
         open={expanded === 'filings'}
         onPress={() => setExpanded(expanded === 'filings' ? null : 'filings')}
       >
-        {profile.filing_history.map((f) => (
-          <Text key={f.id} style={styles.listItem}>
-            {f.filing_type} · {f.filed_at ? new Date(f.filed_at).toLocaleDateString() : '—'} ·{' '}
-            {f.processing_status}
-          </Text>
-        ))}
+        {profile.filing_history.length === 0 ? (
+          <Text style={styles.muted}>No filings on file</Text>
+        ) : (
+          profile.filing_history.map((f) => (
+            <FilingHistoryRow
+              key={f.id}
+              filingType={f.filing_type}
+              filedAt={f.filed_at}
+              onPress={() => {
+                if (!requireTrial(() => openFiling(f.id))) return;
+              }}
+            />
+          ))
+        )}
       </Card>
 
       <Card
@@ -302,6 +311,34 @@ export function CompanyProfileScreen({
   );
 }
 
+function FilingHistoryRow({
+  filingType,
+  filedAt,
+  onPress,
+}: {
+  filingType: string | null;
+  filedAt: string | null;
+  onPress: () => void;
+}) {
+  const dateLabel = filedAt
+    ? new Date(filedAt).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : '—';
+
+  return (
+    <PressableScale style={styles.historyRow} onPress={onPress} scaleTo={0.99}>
+      <View style={styles.historyRowBody}>
+        <Text style={styles.historyType}>{filingType ?? 'Filing'}</Text>
+        <Text style={styles.historyDate}>{dateLabel}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
+    </PressableScale>
+  );
+}
+
 function FilingActivityRow({
   row,
   buildStatus,
@@ -322,42 +359,45 @@ function FilingActivityRow({
   const label = filingActivityLabel(status);
   const subtext = formatFilingSubtext(row.filing_type, row.filed_at);
   const showUnread = status === 'changes' && row.unread_changes;
-  const tappable =
-    (status === 'changes' && onPressAlert != null) ||
-    (status === 'no_changes' && row.filed_at != null);
-
   const onPress =
-    status === 'changes' ? onPressAlert : status === 'no_changes' ? onPressFiling : undefined;
+    status === 'changes' && onPressAlert != null
+      ? onPressAlert
+      : onPressFiling;
 
   const inner = (
-    <View style={styles.filingRow}>
-      <View style={styles.filingDotWrap}>
-        <View style={[styles.filingDot, { backgroundColor: dotColor }]} />
-        {showUnread ? <View style={styles.filingUnreadBadge} /> : null}
+    <>
+      <View style={styles.filingRow}>
+        <View style={styles.filingDotWrap}>
+          <View style={[styles.filingDot, { backgroundColor: dotColor }]} />
+          {showUnread ? <View style={styles.filingUnreadBadge} /> : null}
+        </View>
+        <View style={styles.filingRowBody}>
+          {subtext ? <Text style={styles.filingType}>{subtext}</Text> : null}
+          <Text
+            style={[
+              styles.filingStatus,
+              status === 'changes' && styles.filingStatusWarn,
+            ]}
+          >
+            {label}
+          </Text>
+        </View>
       </View>
-      <View style={styles.filingRowBody}>
-        {subtext ? <Text style={styles.filingType}>{subtext}</Text> : null}
-        <Text
-          style={[
-            styles.filingStatus,
-            status === 'changes' && styles.filingStatusWarn,
-          ]}
-        >
-          {label}
-        </Text>
-      </View>
-    </View>
+      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
+    </>
   );
 
-  if (tappable && onPress) {
-    return (
-      <Pressable onPress={onPress} style={styles.filingRowPressable}>
-        {inner}
-      </Pressable>
-    );
-  }
-
-  return <View style={styles.filingRowWrap}>{inner}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.filingRowPressable,
+        pressed && styles.filingRowPressed,
+      ]}
+    >
+      <View style={styles.filingRowInner}>{inner}</View>
+    </Pressable>
+  );
 }
 
 function Card({
@@ -409,11 +449,43 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.gray200,
   },
-  filingRowWrap: { marginBottom: 12 },
-  filingRowPressable: { marginBottom: 12 },
+  filingRowPressable: {
+    marginBottom: 8,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  filingRowPressed: {
+    backgroundColor: COLORS.gray200,
+  },
+  filingRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
   filingRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'flex-start',
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  historyRowBody: { flex: 1, minWidth: 0 },
+  historyType: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  historyDate: {
+    fontSize: 13,
+    color: COLORS.gray600,
+    marginTop: 4,
   },
   filingDotWrap: {
     position: 'relative',

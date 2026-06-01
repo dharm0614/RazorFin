@@ -62,6 +62,7 @@ class MeResponse(BaseModel):
     email_verified: bool
     subscription_status: str
     plan_type: Optional[str]
+    has_active_subscription: bool
     credits_remaining: int
     referral_code: Optional[str]
     plaid_connected: bool
@@ -130,6 +131,16 @@ def _effective_subscription_status(user: User) -> str:
     if is_apple_reviewer_user(user):
         return "active"
     return user.subscription_status
+
+
+def _has_active_subscription(user: User) -> bool:
+    if is_apple_reviewer_user(user):
+        return True
+    status = _effective_subscription_status(user).lower()
+    if status in ("active", "trialing"):
+        return True
+    plan = (_latest_plan_type(user) or "").lower()
+    return plan in ("gold", "platinum") and status == "active"
 
 
 def _public_base_url(request: Request) -> str:
@@ -264,6 +275,7 @@ async def me(
         email_verified=_effective_email_verified(user),
         subscription_status=_effective_subscription_status(user),
         plan_type=_latest_plan_type(user),
+        has_active_subscription=_has_active_subscription(user),
         credits_remaining=credit.credits_remaining if credit else 0,
         referral_code=user.referral_code,
         plaid_connected=plaid_connected,

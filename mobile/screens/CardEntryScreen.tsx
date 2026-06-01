@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,9 +16,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions } from '../api/client';
 import { PressableScale } from '../components/ui/PressableScale';
-import { ONBOARDING_SUBSCRIBER_COUNT } from '../constants/onboardingDemo';
 import { useAuth } from '../context/AuthContext';
 import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
+import { hasActiveSubscription } from '../utils/subscription';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import { setOnboardingCompleted } from '../utils/onboardingStorage';
@@ -35,7 +35,7 @@ const TRUST_BADGES = [
 export function CardEntryScreen({ route, navigation }: Props) {
   const { plan, fromOnboarding = false } = route.params;
   const insets = useSafeAreaInsets();
-  const { user, refreshUser } = useAuth();
+  const { user, userProfile, refreshUser } = useAuth();
   const { completeTrialAndResume } = useTrial();
   const [cardNumber, setCardNumber] = useState('');
   const [expiry, setExpiry] = useState('');
@@ -46,14 +46,20 @@ export function CardEntryScreen({ route, navigation }: Props) {
   const planLabel = plan === 'platinum' ? 'RazorFin Platinum' : 'RazorFin Gold';
   const planPrice = plan === 'platinum' ? '$120/mo' : '$50/mo';
 
-  const finishAndExit = async () => {
+  const finishAndExit = useCallback(async () => {
     if (fromOnboarding && user?.email) {
       await setOnboardingCompleted(user.email);
       emitOnboardingCompleted();
       return;
     }
     navigation.goBack();
-  };
+  }, [fromOnboarding, navigation, user?.email]);
+
+  useEffect(() => {
+    if (user && hasActiveSubscription(user, userProfile)) {
+      void finishAndExit();
+    }
+  }, [user, userProfile, finishAndExit]);
 
   const onSubmit = async () => {
     const digits = cardNumber.replace(/\s/g, '');
@@ -112,10 +118,6 @@ export function CardEntryScreen({ route, navigation }: Props) {
             <Text style={styles.bulletText}>We remind you on day 12</Text>
           </View>
         </View>
-
-        <Text style={styles.socialProof}>
-          Join {ONBOARDING_SUBSCRIBER_COUNT} investors already using RazorFin
-        </Text>
 
         <View style={styles.trustRow}>
           {TRUST_BADGES.map((badge) => (

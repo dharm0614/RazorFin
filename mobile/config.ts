@@ -3,8 +3,9 @@
 import { legacyColors } from './constants/theme';
 
 const PRODUCTION_API_URL = 'https://razorfin-api-production.up.railway.app';
-/** LAN IP for Expo Go on a physical device during local backend dev */
-const DEVELOPMENT_API_URL = 'http://192.168.86.36:8000';
+/** TEMP: point dev builds at Railway prod for on-device testing. Revert to LAN IP when done. */
+const DEVELOPMENT_API_URL = PRODUCTION_API_URL;
+// const DEVELOPMENT_API_URL = 'http://192.168.86.36:8000';
 
 /** Production Railway URL for release/App Store builds; local IP in `__DEV__` only */
 export const API_BASE_URL = __DEV__ ? DEVELOPMENT_API_URL : PRODUCTION_API_URL;

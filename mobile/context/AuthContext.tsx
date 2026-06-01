@@ -16,6 +16,9 @@ import {
 } from '../api/client';
 import type { MeResponse, RegisterPayload, UserProfile } from '../api/types';
 import { syncPushTokensWithBackend } from '../services/notifications';
+import { isAppleReviewerEmail } from '../utils/reviewer';
+import { emitOnboardingCompleted } from '../utils/onboardingGate';
+import { setOnboardingCompleted } from '../utils/onboardingStorage';
 
 interface AuthContextValue {
   token: string | null;
@@ -42,6 +45,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async () => {
     const me = await auth.me();
     setUser(me);
+    if (isAppleReviewerEmail(me.email)) {
+      await setOnboardingCompleted(me.email);
+      emitOnboardingCompleted();
+    }
     try {
       const profile = await userApi.profile();
       setUserProfile(profile);
@@ -101,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email_verified: result.email_verified ?? false,
           subscription_status: 'free',
           plan_type: null,
+          has_active_subscription: false,
           credits_remaining: 0,
           referral_code: null,
           plaid_connected: false,

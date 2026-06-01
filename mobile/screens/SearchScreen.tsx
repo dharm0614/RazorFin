@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { portfolio } from '../api/client';
@@ -17,6 +18,11 @@ import type { MonitoredCompany } from '../api/types';
 import { COLORS } from '../config';
 import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
+
+const SEARCH_BORDER = '#E5E7EB';
+const SEARCH_BG = '#F9FAFB';
+const SEARCH_PLACEHOLDER = '#9CA3AF';
+const SEARCH_ICON = '#374151';
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
 
@@ -123,15 +129,19 @@ export function SearchScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      <TextInput
-        style={styles.search}
-        placeholder="Search ticker or company…"
-        value={query}
-        onChangeText={setQuery}
-        onSubmitEditing={onSubmitSearch}
-        autoCapitalize="characters"
-        returnKeyType="search"
-      />
+      <View style={styles.searchWrap}>
+        <Ionicons name="search" size={20} color={SEARCH_ICON} style={styles.searchIcon} />
+        <TextInput
+          style={styles.search}
+          placeholder="Search ticker or company"
+          placeholderTextColor={SEARCH_PLACEHOLDER}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={onSubmitSearch}
+          autoCapitalize="characters"
+          returnKeyType="search"
+        />
+      </View>
       {query.trim() && !results.some((r) => r.ticker === query.trim().toUpperCase()) && (
         <TouchableOpacity style={styles.addRow} onPress={onSubmitSearch}>
           <Text style={styles.addRowText}>Add {query.trim().toUpperCase()} to portfolio</Text>
@@ -157,12 +167,24 @@ export function SearchScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.gray100, padding: 12 },
-  search: {
-    backgroundColor: COLORS.white,
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 16,
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: SEARCH_BG,
+    borderWidth: 1,
+    borderColor: SEARCH_BORDER,
+    borderRadius: 8,
     marginBottom: 8,
+    paddingHorizontal: 12,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  search: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: COLORS.text,
   },
   addRow: {
     backgroundColor: COLORS.primary,

@@ -23,13 +23,19 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { TypingIndicator } from '../components/ui/TypingIndicator';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
-import type { AlertsStackParamList, HomeStackParamList, SearchStackParamList } from '../navigation/types';
+import type {
+  AlertsStackParamList,
+  ChatStackParamList,
+  HomeStackParamList,
+  SearchStackParamList,
+} from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'Chat'>
   | NativeStackScreenProps<AlertsStackParamList, 'Chat'>
-  | NativeStackScreenProps<SearchStackParamList, 'Chat'>;
+  | NativeStackScreenProps<SearchStackParamList, 'Chat'>
+  | NativeStackScreenProps<ChatStackParamList, 'Chat'>;
 
 interface Message {
   id: string;
