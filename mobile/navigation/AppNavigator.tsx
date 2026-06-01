@@ -120,6 +120,8 @@ function AlertsNavigator() {
     <AlertsStack.Navigator screenOptions={stackScreenOptions}>
       <AlertsStack.Screen name="AlertsMain" component={AlertsScreen} options={{ headerShown: false }} />
       <AlertsStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ headerShown: false }} />
+      <AlertsStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
+      <AlertsStack.Screen name="FilingDetail" component={FilingDetailScreen} options={{ headerShown: false }} />
       <AlertsStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
     </AlertsStack.Navigator>
   );

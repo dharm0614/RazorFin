@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -236,6 +236,36 @@ async def list_monitored_companies(
         )
         for ticker in tickers
     ]
+
+
+@router.delete("/companies/{ticker}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_company_from_portfolio(
+    ticker: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    ticker = ticker.strip().upper()
+    portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
+    if portfolio is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Holding not found",
+        )
+
+    holding = await db.scalar(
+        select(Holding).where(
+            Holding.portfolio_id == portfolio.id,
+            Holding.ticker == ticker,
+        )
+    )
+    if holding is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Holding not found",
+        )
+
+    await db.delete(holding)
+    await db.commit()
 
 
 @router.get("/insider-activity", response_model=list[InsiderTransactionItem])

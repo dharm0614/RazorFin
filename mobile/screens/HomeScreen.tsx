@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Image,
   Modal,
@@ -122,6 +123,31 @@ export function HomeScreen({ navigation }: Props) {
     }
   };
 
+  const confirmRemove = (ticker: string) => {
+    Alert.alert(
+      `Remove ${ticker}?`,
+      `Are you sure you want to remove ${ticker} from your portfolio?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => void removeCompany(ticker),
+        },
+      ]
+    );
+  };
+
+  const removeCompany = async (ticker: string) => {
+    try {
+      await portfolio.removeCompany(ticker);
+      await load();
+      await refreshPrices();
+    } catch {
+      Alert.alert('Error', `Could not remove ${ticker} from your portfolio.`);
+    }
+  };
+
   const openChat = () => {
     const ticker = displayHoldings[0]?.ticker ?? 'AAPL';
     navigation.navigate('Chat', { ticker, autoFocus: true });
@@ -241,6 +267,7 @@ export function HomeScreen({ navigation }: Props) {
                       })
                   : undefined
               }
+              onRemove={!isDemoMode ? () => confirmRemove(item.ticker) : undefined}
             />
           )}
           refreshControl={

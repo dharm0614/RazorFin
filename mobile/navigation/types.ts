@@ -19,6 +19,8 @@ export type HomeStackParamList = {
 export type AlertsStackParamList = {
   AlertsMain: undefined;
   AlertDetail: { alertId: string; ticker?: string };
+  CompanyProfile: { ticker: string };
+  FilingDetail: { ticker: string; filingId: string };
   Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean };
 };
 

@@ -1,7 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -11,121 +10,66 @@ import {
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
 
-import { portfolio } from '../api/client';
-import type { MonitoredCompany } from '../api/types';
+import { companies } from '../api/client';
+import type { CompanySearchResult } from '../api/types';
 import { COLORS } from '../config';
-import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
 
 const SEARCH_BORDER = '#E5E7EB';
 const SEARCH_BG = '#F9FAFB';
 const SEARCH_PLACEHOLDER = '#9CA3AF';
 const SEARCH_ICON = '#374151';
+const DEBOUNCE_MS = 300;
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
 
 export function SearchScreen({ navigation }: Props) {
-  const { requireTrial } = useTrial();
   const [query, setQuery] = useState('');
-  const [monitored, setMonitored] = useState<MonitoredCompany[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [adding, setAdding] = useState<string | null>(null);
+  const [results, setResults] = useState<CompanySearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setMonitored(await portfolio.companies());
-    } catch {
-      setMonitored([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load])
-  );
-
-  const monitoredSet = useMemo(
-    () => new Set(monitored.map((c) => c.ticker.toUpperCase())),
-    [monitored]
-  );
-
-  const results = useMemo(() => {
-    const q = query.trim().toUpperCase();
-    if (!q) return monitored;
-    return monitored.filter(
-      (c) =>
-        c.ticker.includes(q) ||
-        (c.company_name ?? '').toUpperCase().includes(q)
-    );
-  }, [query, monitored]);
-
-  const performAddTicker = async (ticker: string) => {
-    setAdding(ticker);
-    try {
-      const res = await portfolio.addCompany(ticker);
-      await load();
-      if (res.status === 'ready') {
-        Alert.alert('Added', `${ticker} is ready to monitor`);
-      } else {
-        Alert.alert(
-          'Building',
-          `${ticker} is being built (~${res.estimated_minutes ?? 30} min). You'll get a notification when ready.`
-        );
-      }
-    } catch {
-      Alert.alert('Error', `Could not add ${ticker}`);
-    } finally {
-      setAdding(null);
-    }
-  };
-
-  const addTicker = (ticker: string) => {
-    if (!requireTrial(() => void performAddTicker(ticker))) return;
-  };
-
-  const onSubmitSearch = () => {
-    const ticker = query.trim().toUpperCase();
-    if (!ticker) return;
-    if (monitoredSet.has(ticker)) {
-      navigation.navigate('CompanyProfile', { ticker });
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults([]);
+      setSearching(false);
       return;
     }
-    addTicker(ticker);
-  };
 
-  const renderItem = ({ item }: { item: MonitoredCompany }) => {
-    const isMonitored = monitoredSet.has(item.ticker);
-    return (
-      <TouchableOpacity
-        style={styles.row}
-        onPress={() => {
-          if (isMonitored) {
-            navigation.navigate('CompanyProfile', { ticker: item.ticker });
-          } else {
-            addTicker(item.ticker);
-          }
-        }}
-        disabled={adding === item.ticker}
-      >
-        <View>
-          <Text style={styles.ticker}>{item.ticker}</Text>
-          <Text style={styles.name}>{item.company_name ?? '—'}</Text>
-        </View>
-        {adding === item.ticker ? (
-          <ActivityIndicator color={COLORS.primary} />
-        ) : isMonitored ? (
-          <Text style={styles.chevron}>›</Text>
-        ) : (
-          <Text style={styles.badge}>Tap to add</Text>
-        )}
-      </TouchableOpacity>
-    );
-  };
+    setSearching(true);
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          setResults(await companies.search(trimmed));
+        } catch {
+          setResults([]);
+        } finally {
+          setSearching(false);
+        }
+      })();
+    }, DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const renderItem = ({ item }: { item: CompanySearchResult }) => (
+    <TouchableOpacity
+      style={styles.row}
+      onPress={() => navigation.navigate('CompanyProfile', { ticker: item.ticker })}
+    >
+      <View style={styles.rowText}>
+        <Text style={styles.ticker}>{item.ticker}</Text>
+        <Text style={styles.name} numberOfLines={2}>
+          {item.company_name ?? '—'}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
+    </TouchableOpacity>
+  );
+
+  const trimmed = query.trim();
+  const showEmpty = trimmed.length > 0 && !searching && results.length === 0;
 
   return (
     <View style={styles.container}>
@@ -137,28 +81,25 @@ export function SearchScreen({ navigation }: Props) {
           placeholderTextColor={SEARCH_PLACEHOLDER}
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={onSubmitSearch}
           autoCapitalize="characters"
-          returnKeyType="search"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
         />
       </View>
-      {query.trim() && !results.some((r) => r.ticker === query.trim().toUpperCase()) && (
-        <TouchableOpacity style={styles.addRow} onPress={onSubmitSearch}>
-          <Text style={styles.addRowText}>Add {query.trim().toUpperCase()} to portfolio</Text>
-        </TouchableOpacity>
-      )}
-      {loading ? (
-        <ActivityIndicator style={{ marginTop: 24 }} color={COLORS.primary} />
+
+      {!trimmed ? (
+        <Text style={styles.hint}>Search all 10,000+ public companies by ticker or name.</Text>
+      ) : searching ? (
+        <ActivityIndicator style={styles.loader} color={COLORS.primary} />
+      ) : showEmpty ? (
+        <Text style={styles.empty}>No companies match “{trimmed}”.</Text>
       ) : (
         <FlatList
           data={results}
           keyExtractor={(item) => item.ticker}
           renderItem={renderItem}
-          ListEmptyComponent={
-            <Text style={styles.empty}>
-              {query ? 'No matches in your portfolio. Tap above to add a new ticker.' : 'Search or add a ticker above'}
-            </Text>
-          }
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
         />
       )}
     </View>
@@ -186,14 +127,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.text,
   },
-  addRow: {
-    backgroundColor: COLORS.primary,
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 8,
-    alignItems: 'center',
+  hint: {
+    textAlign: 'center',
+    color: COLORS.gray600,
+    marginTop: 24,
+    paddingHorizontal: 20,
+    lineHeight: 22,
   },
-  addRowText: { color: COLORS.white, fontWeight: '600' },
+  loader: { marginTop: 24 },
+  listContent: { paddingBottom: 24 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -203,9 +145,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginBottom: 8,
   },
-  ticker: { fontSize: 17, fontWeight: '700' },
-  name: { color: COLORS.gray600, marginTop: 2 },
-  badge: { color: COLORS.primary, fontWeight: '600', fontSize: 13 },
-  chevron: { fontSize: 28, color: COLORS.gray600, fontWeight: '300' },
+  rowText: { flex: 1, minWidth: 0, marginRight: 8 },
+  ticker: { fontSize: 17, fontWeight: '700', color: COLORS.text },
+  name: { color: COLORS.gray600, marginTop: 4, fontSize: 14 },
   empty: { textAlign: 'center', color: COLORS.gray600, marginTop: 24, paddingHorizontal: 20 },
 });

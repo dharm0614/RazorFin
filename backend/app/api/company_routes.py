@@ -10,9 +10,9 @@ from typing import Any, Optional
 from uuid import UUID
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.auth import get_current_user
@@ -122,6 +122,64 @@ class EarningsBriefResponse(BaseModel):
     what_changed: EarningsBriefSection
     questions_to_answer: EarningsBriefSection
     key_metrics: EarningsBriefSection
+
+
+class CompanySearchResult(BaseModel):
+    ticker: str
+    company_name: Optional[str]
+
+
+def _search_rank(query: str, company: Company) -> tuple[int, str]:
+    q_upper = query.upper()
+    q_lower = query.lower()
+    ticker = (company.ticker or "").upper()
+    name = (company.company_name or "").lower()
+
+    if ticker == q_upper:
+        return (0, ticker)
+    if ticker.startswith(q_upper):
+        return (1, ticker)
+    if name.startswith(q_lower):
+        return (2, ticker)
+    if q_lower in name:
+        return (3, ticker)
+    return (4, ticker)
+
+
+@router.get("/search", response_model=list[CompanySearchResult])
+async def search_companies(
+    q: str = Query("", max_length=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[CompanySearchResult]:
+    _ = user
+    query = q.strip()
+    if not query:
+        return []
+
+    q_upper = query.upper()
+    q_lower = query.lower()
+    ticker_prefix = f"{q_upper}%"
+    name_contains = f"%{q_lower}%"
+
+    result = await db.execute(
+        select(Company)
+        .where(
+            or_(
+                Company.ticker.ilike(ticker_prefix),
+                Company.ticker.ilike(f"%{q_upper}%"),
+                Company.company_name.ilike(name_contains),
+            )
+        )
+        .limit(250)
+    )
+    companies = list(result.scalars().all())
+    companies.sort(key=lambda c: _search_rank(query, c))
+
+    return [
+        CompanySearchResult(ticker=c.ticker, company_name=c.company_name)
+        for c in companies[:20]
+    ]
 
 
 def _brief_cache_key(ticker: str) -> str:

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { StockPriceData } from '../api/stockPrices';
@@ -26,6 +26,7 @@ interface Props {
   onPress: () => void;
   onPressChanges?: () => void;
   onPressFiling?: () => void;
+  onRemove?: () => void;
   stock?: StockPriceData | null;
   priceLoading?: boolean;
 }
@@ -35,6 +36,7 @@ export function CompanyCard({
   onPress,
   onPressChanges,
   onPressFiling,
+  onRemove,
   stock,
   priceLoading = false,
 }: Props) {
@@ -51,61 +53,91 @@ export function CompanyCard({
   const accent = filingActivityDotColor(status);
 
   return (
-    <PressableScale
-      style={[styles.card, { borderLeftColor: accent }]}
-      onPress={onPress}
-      scaleTo={0.98}
-    >
-      <View style={styles.left}>
-        <Text style={styles.ticker}>{item.ticker}</Text>
-        <Text style={styles.name} numberOfLines={1}>
-          {item.company_name ?? '—'}
-        </Text>
-      </View>
-      <View style={styles.center}>
-        {isFetching ? (
-          <Text style={styles.building}>Loading filings…</Text>
-        ) : priceLoading ? (
-          <ActivityIndicator size="small" color={colors.primaryDark} />
-        ) : stock ? (
-          <>
-            <Text style={styles.price}>${stock.price.toFixed(2)}</Text>
-            <View style={styles.changeRow}>
-              <Ionicons
-                name={stock.isUp ? 'arrow-up' : 'arrow-down'}
-                size={13}
-                color={stock.isUp ? colors.success : colors.danger}
-              />
-              <Text
-                style={[
-                  styles.change,
-                  { color: stock.isUp ? colors.success : colors.danger },
-                ]}
-              >
-                {stock.isUp ? '+' : ''}
-                {stock.changePercent.toFixed(1)}%
-              </Text>
-            </View>
-          </>
-        ) : (
-          <Text style={styles.price}>—</Text>
-        )}
-      </View>
-      <FilingActivityIndicator
-        lastFilingDate={item.last_filing_date}
-        lastFilingType={item.last_filing_type}
-        materialChangesDetected={item.material_changes_detected ?? false}
-        unreadChanges={item.unread_changes ?? false}
-        buildStatus={item.build_status}
-        dataStatus={item.data_status}
-        onPressChanges={onPressChanges}
-        onPressFiling={onPressFiling}
-      />
-    </PressableScale>
+    <View style={styles.cardOuter}>
+      {onRemove ? (
+        <Pressable
+          style={styles.removeBtn}
+          onPress={onRemove}
+          hitSlop={8}
+          accessibilityLabel={`Remove ${item.ticker} from portfolio`}
+        >
+          <Ionicons name="close" size={16} color={colors.textTertiary} />
+        </Pressable>
+      ) : null}
+      <PressableScale
+        style={[styles.card, { borderLeftColor: accent }]}
+        onPress={onPress}
+        scaleTo={0.98}
+      >
+        <View style={styles.left}>
+          <Text style={styles.ticker}>{item.ticker}</Text>
+          <Text style={styles.name} numberOfLines={1}>
+            {item.company_name ?? '—'}
+          </Text>
+        </View>
+        <View style={styles.center}>
+          {isFetching ? (
+            <Text style={styles.building}>Loading filings…</Text>
+          ) : priceLoading ? (
+            <ActivityIndicator size="small" color={colors.primaryDark} />
+          ) : stock ? (
+            <>
+              <Text style={styles.price}>${stock.price.toFixed(2)}</Text>
+              <View style={styles.changeRow}>
+                <Ionicons
+                  name={stock.isUp ? 'arrow-up' : 'arrow-down'}
+                  size={13}
+                  color={stock.isUp ? colors.success : colors.danger}
+                />
+                <Text
+                  style={[
+                    styles.change,
+                    { color: stock.isUp ? colors.success : colors.danger },
+                  ]}
+                >
+                  {stock.isUp ? '+' : ''}
+                  {stock.changePercent.toFixed(1)}%
+                </Text>
+              </View>
+            </>
+          ) : (
+            <Text style={styles.price}>—</Text>
+          )}
+        </View>
+        <FilingActivityIndicator
+          lastFilingDate={item.last_filing_date}
+          lastFilingType={item.last_filing_type}
+          materialChangesDetected={item.material_changes_detected ?? false}
+          unreadChanges={item.unread_changes ?? false}
+          buildStatus={item.build_status}
+          dataStatus={item.data_status}
+          onPressChanges={onPressChanges}
+          onPressFiling={onPressFiling}
+        />
+      </PressableScale>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  cardOuter: {
+    position: 'relative',
+    marginBottom: spacing.sm,
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    zIndex: 2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.inputBackground,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -115,7 +147,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
     borderLeftWidth: 3,
     padding: spacing.base,
-    marginBottom: spacing.sm,
+    paddingTop: spacing.lg,
     ...shadows.card,
   },
   left: { flex: 1, minWidth: 0 },

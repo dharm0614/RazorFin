@@ -11,6 +11,7 @@ import type {
   AuthTokenResponse,
   ChatQueryResponse,
   CompanyProfile,
+  CompanySearchResult,
   CreateSubscriptionResponse,
   EarningsBrief,
   FilingDetail,
@@ -130,6 +131,10 @@ export const portfolio = {
     const { data } = await api.get<MonitoredCompany[]>('/portfolio/companies');
     return data;
   },
+
+  async removeCompany(ticker: string): Promise<void> {
+    await api.delete(`/portfolio/companies/${encodeURIComponent(ticker.trim().toUpperCase())}`);
+  },
 };
 
 export const alerts = {
@@ -167,6 +172,13 @@ export const chat = {
 };
 
 export const companies = {
+  async search(q: string): Promise<CompanySearchResult[]> {
+    const { data } = await api.get<CompanySearchResult[]>('/companies/search', {
+      params: { q },
+    });
+    return data;
+  },
+
   async profile(ticker: string): Promise<CompanyProfile> {
     const { data } = await api.get<CompanyProfile>(`/companies/${ticker}/profile`);
     return data;

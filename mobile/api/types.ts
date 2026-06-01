@@ -229,6 +229,11 @@ export interface UserProfile {
   created_at: string;
 }
 
+export interface CompanySearchResult {
+  ticker: string;
+  company_name: string | null;
+}
+
 export interface MonitoredCompany {
   ticker: string;
   company_name: string | null;
