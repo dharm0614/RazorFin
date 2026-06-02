@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { ChevronDown } from 'lucide-react-native';
 
 import { companies } from '../api/client';
 import type { EarningsBrief, EarningsBriefSection, Receipt } from '../api/types';
@@ -19,6 +23,19 @@ import { colors, radius, spacing, typography } from '../constants/theme';
 import type { HomeStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'EarningsBrief'>;
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+function sectionBorderColor(title: string): string {
+  const t = title.toLowerCase();
+  if (t.includes('guidance') || t.includes('management')) return colors.accentBlue;
+  if (t.includes('risk')) return colors.accentAmber;
+  if (t.includes('insider')) return colors.accentGreen;
+  if (t.includes('watch')) return colors.textPrimary;
+  return colors.border;
+}
 
 function bullets(content: string): string[] {
   return content
@@ -34,23 +51,42 @@ function SectionCard({
   section: EarningsBriefSection;
   onCitation: (r: Receipt) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const lines = bullets(section.content);
   const receipts = section.receipts ?? [];
+  const borderColor = sectionBorderColor(section.title);
+
+  const toggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpen((v) => !v);
+  };
+
   return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>{section.title}</Text>
-      {lines.map((b, i) => (
-        <Text key={i} style={styles.bullet}>
-          • {b}
-        </Text>
-      ))}
-      {receipts.length > 0 ? (
-        <View style={styles.citeRow}>
-          {receipts.slice(0, 4).map((r) => (
-            <PressableScale key={r.chunk_id} style={styles.citePill} onPress={() => onCitation(r)}>
-              <Text style={styles.citePillText}>{r.section_name}</Text>
-            </PressableScale>
+    <View style={[styles.card, { borderLeftColor: borderColor }]}>
+      <PressableScale style={styles.cardHeader} onPress={toggle}>
+        <Text style={styles.cardTitle}>{section.title}</Text>
+        <ChevronDown
+          size={18}
+          color={colors.textSecondary}
+          style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
+        />
+      </PressableScale>
+      {open ? (
+        <View style={styles.cardBody}>
+          {lines.map((b, i) => (
+            <Text key={i} style={styles.bullet}>
+              {b}
+            </Text>
           ))}
+          {receipts.length > 0 ? (
+            <View style={styles.citeRow}>
+              {receipts.slice(0, 4).map((r) => (
+                <PressableScale key={r.chunk_id} style={styles.citePill} onPress={() => onCitation(r)}>
+                  <Text style={styles.citePillText}>{r.section_name}</Text>
+                </PressableScale>
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -78,7 +114,7 @@ export function EarningsBriefScreen({ route }: Props) {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={colors.primaryDark} />
+        <ActivityIndicator size="large" color={colors.accentGreen} />
       </View>
     );
   }
@@ -96,15 +132,26 @@ export function EarningsBriefScreen({ route }: Props) {
       ? brief.sections
       : [brief.what_changed, brief.questions_to_answer, brief.key_metrics];
 
+  const daysUntil = brief.earnings_date
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(brief.earnings_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+        )
+      )
+    : null;
+
   return (
     <>
       <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: spacing['3xl'] }}>
-        <Text style={styles.title}>{brief.ticker}</Text>
+        <Text style={styles.companyName}>{brief.ticker}</Text>
+        {daysUntil != null ? (
+          <Text style={styles.countdown}>EARNINGS IN {daysUntil} DAYS</Text>
+        ) : (
+          <Text style={styles.countdown}>PRE-EARNINGS BRIEF</Text>
+        )}
         <Text style={styles.sub}>
-          Pre-earnings brief · {new Date(brief.generated_at).toLocaleString()}
-          {brief.earnings_date
-            ? ` · Earnings ${new Date(brief.earnings_date).toLocaleDateString()}`
-            : ''}
+          Generated {new Date(brief.generated_at).toLocaleString()}
           {brief.cached ? ' · cached' : ''}
         </Text>
 
@@ -139,46 +186,94 @@ export function EarningsBriefScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.backgroundSubtle, padding: spacing.base },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  title: { ...typography.title, fontSize: 26 },
-  sub: { ...typography.caption, color: colors.textSecondary, marginBottom: spacing.base, marginTop: 4 },
+  container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+  },
+  companyName: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    letterSpacing: -0.4,
+  },
+  countdown: {
+    ...typography.label,
+    fontSize: 12,
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  sub: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
   card: {
     backgroundColor: colors.cardBackground,
     borderRadius: radius.lg,
-    padding: spacing.base,
     marginBottom: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.border,
+    borderLeftWidth: 4,
+    overflow: 'hidden',
   },
-  cardTitle: { fontSize: 17, fontWeight: '700', marginBottom: spacing.sm, color: colors.textPrimary },
-  bullet: { ...typography.body, lineHeight: 22, marginBottom: spacing.sm, color: colors.textSecondary },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.base,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    flex: 1,
+    paddingRight: spacing.sm,
+  },
+  cardBody: {
+    paddingHorizontal: spacing.base,
+    paddingBottom: spacing.base,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  bullet: {
+    ...typography.body,
+    lineHeight: 24,
+    marginBottom: spacing.sm,
+    color: colors.textSecondary,
+  },
   citeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
   citePill: {
-    backgroundColor: colors.citationBg,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.full,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
   },
-  citePillText: { fontSize: 12, fontWeight: '600', color: colors.citationText },
+  citePillText: { fontSize: 11, fontWeight: '600', color: colors.accentGreen },
   sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.cardBackground,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     padding: spacing.lg,
     maxHeight: '70%',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   sheetTitle: { ...typography.title, fontSize: 18, marginBottom: spacing.sm },
   sheetBody: { ...typography.body, lineHeight: 22 },
   sheetClose: {
     ...typography.body,
     fontWeight: '600',
-    color: colors.primaryDark,
+    color: colors.accentGreen,
     textAlign: 'center',
     marginTop: spacing.lg,
   },

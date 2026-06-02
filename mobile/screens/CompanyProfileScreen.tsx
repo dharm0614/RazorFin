@@ -9,20 +9,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { TrendingDown, TrendingUp } from 'lucide-react-native';
 import { companies } from '../api/client';
-import type { CompanyProfile, FilingActivityItem } from '../api/types';
-import { COLORS } from '../config';
-import { FilingActivityIndicator } from '../components/FilingActivityIndicator';
+import type { CompanyProfile } from '../api/types';
+import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from '../components/ui/PressableScale';
-import { Ionicons } from '@expo/vector-icons';
+import { Timeline } from '../components/ui/Timeline';
+import { AnimatedNumber } from '../components/ui/AnimatedNumber';
+import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import { useTrial } from '../context/TrialContext';
-import {
-  UNREAD_BADGE_COLOR,
-  filingActivityDotColor,
-  filingActivityLabel,
-  filingActivityStatus,
-  formatFilingSubtext,
-} from '../utils/filingActivity';
+import { formatFilingSubtext } from '../utils/filingActivity';
 
 type ProfileParams = { ticker: string };
 
@@ -41,6 +37,8 @@ export function CompanyProfileScreen({
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>('alerts');
+  const { prices } = useLiveStockPrices([ticker]);
+  const stock = prices[ticker.toUpperCase()];
 
   useEffect(() => {
     (async () => {
@@ -65,7 +63,7 @@ export function CompanyProfileScreen({
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ActivityIndicator size="large" color={colors.accentGreen} />
       </View>
     );
   }
@@ -85,16 +83,75 @@ export function CompanyProfileScreen({
 
   const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
 
+  const filingDateLabel = profile.last_filing_date
+    ? new Date(profile.last_filing_date).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : '—';
+
   return (
     <ScrollView style={styles.container}>
-      <Text style={styles.ticker}>{profile.ticker}</Text>
-      <Text style={styles.name}>{profile.company_name}</Text>
+      <View style={styles.hero}>
+        <Text style={styles.name}>{profile.company_name}</Text>
+        <Text style={styles.ticker}>{profile.ticker}</Text>
+        {stock ? (
+          <View style={styles.priceRow}>
+            <AnimatedNumber
+              value={stock.price}
+              formatter={(n) => `$${n.toFixed(2)}`}
+              style={styles.price}
+            />
+            <View style={styles.changeRow}>
+              {stock.isUp ? (
+                <TrendingUp size={16} color={colors.success} />
+              ) : (
+                <TrendingDown size={16} color={colors.danger} />
+              )}
+              <Text
+                style={[
+                  styles.change,
+                  { color: stock.isUp ? colors.success : colors.danger },
+                ]}
+              >
+                {stock.isUp ? '+' : '-'}
+                {Math.abs(stock.changePercent).toFixed(1)}%
+              </Text>
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      <PressableScale
+        style={[
+          styles.statusBanner,
+          profile.material_changes_detected ? styles.statusBannerWarn : styles.statusBannerOk,
+        ]}
+        onPress={
+          profile.material_changes_detected && profile.latest_filing_alert_id
+            ? () => openAlert(profile.latest_filing_alert_id!)
+            : profile.latest_filing_id
+              ? () => openFiling(profile.latest_filing_id!)
+              : undefined
+        }
+      >
+        <Text style={styles.statusBannerTitle}>
+          {profile.material_changes_detected
+            ? `Material changes detected in the ${profile.last_filing_type ?? 'filing'}`
+            : 'Everything looks routine'}
+        </Text>
+        <Text style={styles.statusBannerSub}>
+          {profile.material_changes_detected
+            ? `Tap to see exactly what changed · ${filingDateLabel}`
+            : `Last filing processed ${filingDateLabel}`}
+        </Text>
+      </PressableScale>
 
       {profile.is_foreign_filer ? (
         <View style={styles.foreignBanner}>
-          <Ionicons name="information-circle-outline" size={18} color={COLORS.primary} />
           <Text style={styles.foreignBannerText}>
-            This company files with the SEC as a foreign private issuer using Form 20-F and 6-K.
+            Foreign private issuer — files Form 20-F and 6-K with the SEC.
           </Text>
         </View>
       ) : null}
@@ -105,75 +162,44 @@ export function CompanyProfileScreen({
           {profile.since_you_added.empty_message ? (
             <Text style={styles.muted}>{profile.since_you_added.empty_message}</Text>
           ) : (
-            profile.since_you_added.items.map((item) => (
-              <PressableScale
-                key={item.alert_id}
-                style={styles.historyRow}
-                onPress={() => openAlert(item.alert_id)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.historyType}>
-                    {item.filing_type ?? 'Filing'} ·{' '}
-                    {item.filed_at
-                      ? new Date(item.filed_at).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })
-                      : '—'}
-                  </Text>
-                  <Text style={styles.historyDate} numberOfLines={2}>
-                    {item.summary ?? 'Material change detected'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
-              </PressableScale>
-            ))
+            <Timeline
+              items={profile.since_you_added.items.map((item) => ({
+                id: item.alert_id,
+                title: item.summary ?? 'Material change detected',
+                subtitle: `${item.filing_type ?? 'Filing'} · ${
+                  item.filed_at
+                    ? new Date(item.filed_at).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })
+                    : '—'
+                }`,
+                dotColor: 'amber' as const,
+                onPress: () => openAlert(item.alert_id),
+              }))}
+            />
           )}
         </View>
       ) : null}
 
       <View style={styles.activityCard}>
-        <Text style={styles.activityTitle}>Filing activity</Text>
-        <Text style={styles.activitySubtitle}>
-          Based on processed SEC filings and detected changes
-        </Text>
-        <View style={styles.latestRow}>
-          <FilingActivityIndicator
-            align="left"
-            lastFilingDate={profile.last_filing_date}
-            lastFilingType={profile.last_filing_type}
-            materialChangesDetected={profile.material_changes_detected}
-            unreadChanges={profile.unread_changes}
-            buildStatus={profile.build_status}
-            dataStatus={profile.data_status}
-            onPressChanges={
-              profile.material_changes_detected && profile.latest_filing_alert_id
-                ? () => openAlert(profile.latest_filing_alert_id!)
-                : undefined
-            }
-            onPressFiling={
-              profile.latest_filing_id &&
-              !profile.material_changes_detected &&
-              profile.last_filing_date
-                ? () => openFiling(profile.latest_filing_id!)
-                : undefined
-            }
-          />
-        </View>
-
+        <Text style={styles.activityTitle}>Recent filing activity</Text>
         {filingRows.length === 0 ? (
           <Text style={styles.muted}>No processed filings yet</Text>
         ) : (
-          filingRows.map((row) => (
-            <FilingActivityRow
-              key={row.filing_id}
-              row={row}
-              buildStatus={profile.build_status}
-              onPressAlert={row.alert_id ? () => openAlert(row.alert_id!) : undefined}
-              onPressFiling={() => openFiling(row.filing_id)}
-            />
-          ))
+          <Timeline
+            items={filingRows.map((row) => ({
+              id: row.filing_id,
+              title: formatFilingSubtext(row.filing_type, row.filed_at) || 'Filing',
+              subtitle: row.material_changes_detected ? 'Material changes detected' : 'No changes',
+              dotColor: row.material_changes_detected ? 'amber' : 'green',
+              onPress:
+                row.material_changes_detected && row.alert_id
+                  ? () => openAlert(row.alert_id!)
+                  : () => openFiling(row.filing_id),
+            }))}
+          />
         )}
       </View>
 
@@ -219,16 +245,25 @@ export function CompanyProfileScreen({
         {profile.filing_history.length === 0 ? (
           <Text style={styles.muted}>No filings on file</Text>
         ) : (
-          profile.filing_history.map((f) => (
-            <FilingHistoryRow
-              key={f.id}
-              filingType={f.filing_type}
-              filedAt={f.filed_at}
-              onPress={() => {
+          <Timeline
+            expandable
+            items={profile.filing_history.map((f) => ({
+              id: f.id,
+              title: f.filing_type ?? 'Filing',
+              subtitle: f.filed_at
+                ? new Date(f.filed_at).toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })
+                : '—',
+              preview: undefined,
+              dotColor: 'green' as const,
+              onPress: () => {
                 if (!requireTrial(() => openFiling(f.id))) return;
-              }}
-            />
-          ))
+              },
+            }))}
+          />
         )}
       </Card>
 
@@ -289,10 +324,10 @@ export function CompanyProfileScreen({
               const size = Math.min(28, Math.max(10, 10 + Math.sqrt(val) / 800));
               const isBuy = item.transaction_type === 'Buy';
               const color = item.is_plan
-                ? COLORS.gray600
+                ? colors.textSecondary
                 : isBuy
-                  ? COLORS.green
-                  : COLORS.red;
+                  ? colors.success
+                  : colors.danger;
               return (
                 <View key={item.id} style={styles.timelineDotWrap}>
                   <View
@@ -341,10 +376,10 @@ export function CompanyProfileScreen({
                     styles.insiderDot,
                     {
                       backgroundColor: item.is_plan
-                        ? COLORS.gray600
+                        ? colors.textSecondary
                         : isBuy
-                          ? COLORS.green
-                          : COLORS.red,
+                          ? colors.success
+                          : colors.danger,
                     },
                   ]}
                 />
@@ -412,95 +447,6 @@ export function CompanyProfileScreen({
   );
 }
 
-function FilingHistoryRow({
-  filingType,
-  filedAt,
-  onPress,
-}: {
-  filingType: string | null;
-  filedAt: string | null;
-  onPress: () => void;
-}) {
-  const dateLabel = filedAt
-    ? new Date(filedAt).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    : '—';
-
-  return (
-    <PressableScale style={styles.historyRow} onPress={onPress} scaleTo={0.99}>
-      <View style={styles.historyRowBody}>
-        <Text style={styles.historyType}>{filingType ?? 'Filing'}</Text>
-        <Text style={styles.historyDate}>{dateLabel}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
-    </PressableScale>
-  );
-}
-
-function FilingActivityRow({
-  row,
-  buildStatus,
-  onPressAlert,
-  onPressFiling,
-}: {
-  row: FilingActivityItem;
-  buildStatus: string;
-  onPressAlert?: () => void;
-  onPressFiling: () => void;
-}) {
-  const status = filingActivityStatus(
-    row.filed_at,
-    buildStatus,
-    row.material_changes_detected
-  );
-  const dotColor = filingActivityDotColor(status);
-  const label = filingActivityLabel(status);
-  const subtext = formatFilingSubtext(row.filing_type, row.filed_at);
-  const showUnread = status === 'changes' && row.unread_changes;
-  const onPress =
-    status === 'changes' && onPressAlert != null
-      ? onPressAlert
-      : onPressFiling;
-
-  const inner = (
-    <>
-      <View style={styles.filingRow}>
-        <View style={styles.filingDotWrap}>
-          <View style={[styles.filingDot, { backgroundColor: dotColor }]} />
-          {showUnread ? <View style={styles.filingUnreadBadge} /> : null}
-        </View>
-        <View style={styles.filingRowBody}>
-          {subtext ? <Text style={styles.filingType}>{subtext}</Text> : null}
-          <Text
-            style={[
-              styles.filingStatus,
-              status === 'changes' && styles.filingStatusWarn,
-            ]}
-          >
-            {label}
-          </Text>
-        </View>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
-    </>
-  );
-
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.filingRowPressable,
-        pressed && styles.filingRowPressed,
-      ]}
-    >
-      <View style={styles.filingRowInner}>{inner}</View>
-    </Pressable>
-  );
-}
-
 function Card({
   title,
   open,
@@ -525,127 +471,82 @@ function Card({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.gray100, padding: 16 },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  ticker: { fontSize: 28, fontWeight: '800' },
-  name: { fontSize: 16, color: COLORS.gray600 },
+  container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
+  hero: { marginBottom: spacing.base },
+  ticker: { fontSize: 16, fontWeight: '700', color: colors.accentGreen, marginTop: 4 },
+  name: { fontSize: 24, fontWeight: '700', color: colors.textPrimary },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md, marginTop: spacing.sm },
+  price: { fontSize: 32, fontWeight: '700', color: colors.textPrimary },
+  changeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  change: { fontSize: 16, fontWeight: '600' },
+  statusBanner: {
+    borderRadius: radius.md,
+    padding: spacing.base,
+    marginBottom: spacing.base,
+    borderWidth: 1,
+  },
+  statusBannerOk: {
+    backgroundColor: 'rgba(0, 210, 106, 0.08)',
+    borderColor: 'rgba(0, 210, 106, 0.25)',
+  },
+  statusBannerWarn: {
+    backgroundColor: 'rgba(255, 184, 0, 0.1)',
+    borderColor: 'rgba(255, 184, 0, 0.35)',
+  },
+  statusBannerTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
+  statusBannerSub: { ...typography.caption, marginTop: 4, lineHeight: 18 },
   foreignBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: '#eff6ff',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 12,
+    backgroundColor: colors.cardBackground,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.base,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  foreignBannerText: { flex: 1, fontSize: 13, lineHeight: 18, color: COLORS.text },
+  foreignBannerText: { fontSize: 13, lineHeight: 18, color: colors.textSecondary },
   activityCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
+    backgroundColor: colors.cardBackground,
+    borderRadius: radius.lg,
+    padding: spacing.base,
+    marginBottom: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  activityTitle: { fontWeight: '700', fontSize: 18, marginBottom: 4 },
-  activitySubtitle: {
-    fontSize: 13,
-    color: COLORS.gray600,
-    marginBottom: 16,
-    lineHeight: 18,
+  activityTitle: { fontWeight: '700', fontSize: 18, marginBottom: spacing.sm, color: colors.textPrimary },
+  card: {
+    backgroundColor: colors.cardBackground,
+    borderRadius: radius.lg,
+    padding: spacing.base,
+    marginBottom: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  latestRow: {
-    alignItems: 'flex-start',
-    marginBottom: 16,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.gray200,
-  },
-  filingRowPressable: {
-    marginBottom: 8,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  filingRowPressed: {
-    backgroundColor: COLORS.gray200,
-  },
-  filingRowInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-  },
-  filingRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.gray200,
-  },
-  historyRowBody: { flex: 1, minWidth: 0 },
-  historyType: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  historyDate: {
-    fontSize: 13,
-    color: COLORS.gray600,
-    marginTop: 4,
-  },
-  filingDotWrap: {
-    position: 'relative',
-    marginRight: 12,
-    marginTop: 4,
-  },
-  filingDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  filingUnreadBadge: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: UNREAD_BADGE_COLOR,
-    borderWidth: 1.5,
-    borderColor: COLORS.white,
-  },
-  filingRowBody: { flex: 1 },
-  filingType: { fontSize: 15, fontWeight: '600', color: COLORS.text },
-  filingStatus: { fontSize: 13, color: COLORS.gray600, marginTop: 4 },
-  filingStatusWarn: { color: '#b45309', fontWeight: '600' },
-  card: { backgroundColor: COLORS.white, borderRadius: 12, padding: 14, marginBottom: 10 },
-  cardTitle: { fontWeight: '700', fontSize: 16 },
-  listItem: { fontSize: 14, marginBottom: 8, color: COLORS.text },
+  cardTitle: { fontWeight: '700', fontSize: 16, color: colors.textPrimary },
+  listItem: { fontSize: 14, marginBottom: 8, color: colors.textSecondary, lineHeight: 20 },
   alertTouchable: { marginBottom: 4 },
-  muted: { color: COLORS.gray600, fontSize: 14, lineHeight: 20 },
+  muted: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   briefBtn: {
-    backgroundColor: COLORS.primary,
-    padding: 16,
-    borderRadius: 12,
+    backgroundColor: colors.accentGreen,
+    padding: spacing.base,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: spacing.sm,
   },
-  briefBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 16 },
+  briefBtnText: { color: colors.background, fontWeight: '700', fontSize: 16 },
   askAiBtn: {
-    backgroundColor: COLORS.primary,
-    padding: 16,
-    borderRadius: 12,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.accentGreen,
+    padding: spacing.base,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginTop: 12,
-    marginBottom: 24,
+    marginTop: spacing.sm,
+    marginBottom: spacing['2xl'],
   },
-  askAiBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 16 },
-  linkRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.gray200 },
-  linkRowText: { fontSize: 15, fontWeight: '600', color: COLORS.primary },
+  askAiBtnText: { color: colors.accentGreen, fontWeight: '700', fontSize: 16 },
+  linkRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
+  linkRowText: { fontSize: 15, fontWeight: '600', color: colors.accentGreen },
   sentimentPill: {
     alignSelf: 'flex-start',
     paddingHorizontal: 12,
@@ -657,10 +558,10 @@ const styles = StyleSheet.create({
   insiderRow: { flexDirection: 'row', marginBottom: 14, alignItems: 'flex-start' },
   insiderDot: { width: 12, height: 12, borderRadius: 6, marginTop: 5, marginRight: 10 },
   insiderBody: { flex: 1 },
-  insiderName: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  insiderAction: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginTop: 4 },
-  insiderDate: { fontSize: 12, color: COLORS.gray600, marginTop: 4 },
-  insiderSummary: { fontSize: 14, lineHeight: 20, color: COLORS.text, marginBottom: 12 },
+  insiderName: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  insiderAction: { fontSize: 14, fontWeight: '500', color: colors.textSecondary, marginTop: 4 },
+  insiderDate: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
+  insiderSummary: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, marginBottom: 12 },
   timelineScroll: { marginBottom: 12 },
   timelineContent: { alignItems: 'center', paddingVertical: 8, gap: 6 },
   timelineDotWrap: { marginHorizontal: 3 },

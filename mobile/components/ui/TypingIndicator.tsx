@@ -10,27 +10,27 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { colors, radius, spacing } from '../../constants/theme';
+import { colors, spacing } from '../../constants/theme';
 
 function Dot({ delay }: { delay: number }) {
-  const scale = useSharedValue(0.6);
+  const opacity = useSharedValue(0.35);
 
   useEffect(() => {
-    scale.value = withDelay(
+    opacity.value = withDelay(
       delay,
       withRepeat(
         withSequence(
-          withTiming(1, { duration: 200, easing: Easing.out(Easing.ease) }),
-          withTiming(0.6, { duration: 200, easing: Easing.in(Easing.ease) })
+          withTiming(1, { duration: 280, easing: Easing.out(Easing.ease) }),
+          withTiming(0.35, { duration: 280, easing: Easing.in(Easing.ease) })
         ),
         -1,
         false
       )
     );
-  }, [delay, scale]);
+  }, [delay, opacity]);
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
   }));
 
   return <Animated.View style={[styles.dot, style]} />;
@@ -38,30 +38,27 @@ function Dot({ delay }: { delay: number }) {
 
 export function TypingIndicator() {
   return (
-    <View style={styles.bubble}>
+    <View style={styles.row}>
       <Dot delay={0} />
-      <Dot delay={200} />
-      <Dot delay={400} />
+      <Dot delay={160} />
+      <Dot delay={320} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bubble: {
+  row: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
-    backgroundColor: colors.inputBackground,
-    borderRadius: radius.xl,
-    borderBottomLeftRadius: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
     gap: spacing.xs,
+    paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
+    marginLeft: spacing.xs,
   },
   dot: {
-    width: spacing.sm,
-    height: spacing.sm,
-    borderRadius: spacing.xs,
-    backgroundColor: colors.textTertiary,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.accentGreen,
   },
 });

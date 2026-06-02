@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import { Bot, ArrowUp, FileText } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
@@ -103,25 +103,25 @@ export function ChatScreen({ route }: Props) {
       return <Text style={styles.aiText}>{text}</Text>;
     }
     const parts = text.split(/(\[CITE:[0-9a-fA-F-]{36}\])/g);
+    const cleaned = parts.filter((p) => !/\[CITE:/.test(p)).join('');
     return (
-      <Text style={styles.aiText}>
-        {parts.map((part, i) => {
-          const match = part.match(/\[CITE:([0-9a-fA-F-]{36})\]/);
-          if (match) {
-            const receipt = receipts.find((r) => r.chunk_id === match[1]);
-            return (
-              <Text
-                key={i}
-                style={styles.citePill}
-                onPress={() => receipt && setSelectedReceipt(receipt)}
-              >
-                source
+      <View>
+        <Text style={styles.aiText}>{cleaned}</Text>
+        <View style={styles.chipRow}>
+          {receipts.map((r) => (
+            <PressableScale
+              key={r.chunk_id}
+              style={styles.citeChip}
+              onPress={() => setSelectedReceipt(r)}
+            >
+              <FileText size={12} color={colors.accentGreen} />
+              <Text style={styles.citeChipText}>
+                {r.section_name?.slice(0, 24) ?? 'Filing'} · p.{r.page_number ?? '—'}
               </Text>
-            );
-          }
-          return <Text key={i}>{part}</Text>;
-        })}
-      </Text>
+            </PressableScale>
+          ))}
+        </View>
+      </View>
     );
   };
 
@@ -136,7 +136,7 @@ export function ChatScreen({ route }: Props) {
       <View style={styles.container}>
         {filingLabel ? (
           <View style={styles.contextBanner}>
-            <Ionicons name="document-text-outline" size={16} color={colors.primaryDark} />
+            <FileText size={16} color={colors.accentGreen} />
             <Text style={styles.contextText} numberOfLines={2}>
               Asking about {filingLabel}
             </Text>
@@ -149,21 +149,22 @@ export function ChatScreen({ route }: Props) {
             padding: spacing.md,
             paddingBottom: spacing.base,
           }}
-          renderItem={({ item, index }) => (
-            <Animated.View
-              entering={FadeInUp.duration(280).springify()}
-              style={[
-                styles.bubble,
-                item.role === 'user' ? styles.userBubble : styles.aiBubble,
-              ]}
-            >
+          renderItem={({ item }) => (
+            <Animated.View entering={FadeInUp.duration(280).springify()}>
               {item.role === 'user' ? (
-                <Text style={styles.userText}>{item.text}</Text>
+                <View style={[styles.bubble, styles.userBubble]}>
+                  <Text style={styles.userText}>{item.text}</Text>
+                </View>
               ) : (
-                <>
-                  {renderCitation(item.text, item.receipts)}
-                  <InvestmentDisclaimer />
-                </>
+                <View style={styles.aiRow}>
+                  <View style={styles.aiIcon}>
+                    <Bot size={18} color={colors.accentGreen} />
+                  </View>
+                  <View style={styles.aiContent}>
+                    {renderCitation(item.text, item.receipts)}
+                    <InvestmentDisclaimer />
+                  </View>
+                </View>
               )}
             </Animated.View>
           )}
@@ -181,13 +182,13 @@ export function ChatScreen({ route }: Props) {
             multiline
           />
           <PressableScale
-            style={[styles.sendBtn, !canSend && styles.sendBtnDisabled]}
+            style={[styles.sendBtn, canSend && styles.sendBtnActive, !canSend && styles.sendBtnDisabled]}
             onPress={send}
             disabled={!canSend}
             scaleTo={0.95}
             enableHaptic={false}
           >
-            <Ionicons name="arrow-up" size={20} color={colors.white} />
+            <ArrowUp size={20} color={canSend ? colors.background : colors.textSecondary} />
           </PressableScale>
         </View>
       </View>
@@ -242,43 +243,67 @@ const styles = StyleSheet.create({
   },
   contextText: { ...typography.caption, flex: 1, color: colors.textSecondary },
   bubble: {
-    maxWidth: '85%',
+    maxWidth: '78%',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     marginBottom: spacing.sm,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
+    alignSelf: 'flex-end',
   },
   userBubble: {
-    alignSelf: 'flex-end',
-    maxWidth: '78%',
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.userBubble,
     borderBottomRightRadius: spacing.xs,
   },
-  aiBubble: {
-    alignSelf: 'flex-start',
-    maxWidth: '85%',
-    backgroundColor: colors.inputBackground,
-    borderBottomLeftRadius: spacing.xs,
+  aiRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: spacing.md,
+    maxWidth: '92%',
   },
+  aiIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+    marginTop: 2,
+  },
+  aiContent: { flex: 1 },
   userText: {
     ...typography.body,
-    color: colors.white,
+    color: colors.textPrimary,
     lineHeight: 22,
   },
   aiText: {
     ...typography.body,
-    lineHeight: 22,
+    lineHeight: 24,
     color: colors.textPrimary,
   },
-  citePill: {
-    backgroundColor: colors.citationBg,
-    color: colors.citationText,
-    fontSize: 12,
-    fontWeight: '600',
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  citeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.citationBorder,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radius.full,
-    overflow: 'hidden',
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+  },
+  citeChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   inputArea: {
     flexDirection: 'row',
@@ -287,26 +312,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.base,
     paddingTop: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
-    backgroundColor: colors.background,
+    borderTopColor: colors.border,
+    backgroundColor: colors.cardBackground,
   },
   input: {
     flex: 1,
     minHeight: 44,
     maxHeight: 120,
-    backgroundColor: colors.inputBackground,
+    backgroundColor: colors.background,
     borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     ...typography.body,
+    color: colors.textPrimary,
   },
   sendBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sendBtnActive: {
+    backgroundColor: colors.accentGreen,
+    shadowColor: colors.accentGreen,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
   },
   sendBtnDisabled: {
     opacity: 0.4,
@@ -347,7 +382,7 @@ const styles = StyleSheet.create({
   sheetClose: {
     ...typography.body,
     fontWeight: '600',
-    color: colors.primaryDark,
+    color: colors.accentGreen,
     textAlign: 'center',
   },
 });

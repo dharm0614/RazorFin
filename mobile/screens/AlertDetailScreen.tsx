@@ -7,14 +7,16 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { FadeInUp } from 'react-native-reanimated';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import { ChevronLeft, Share2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { alerts } from '../api/client';
 import type { AlertDetail, Receipt } from '../api/types';
 import { DiffText } from '../components/DiffText';
-import { HighlightedText } from '../components/HighlightedText';
+import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
+import { ReceiptHighlight } from '../components/ui/ReceiptHighlight';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
@@ -46,9 +48,9 @@ function alertTypeLabel(alert: AlertDetail): { label: string; bg: string; fg: st
     return { label: 'Insider Activity', bg: colors.receiptCurrentBg, fg: colors.accentGreen };
   }
   if (t.includes('earnings') || t.includes('transcript')) {
-    return { label: 'Earnings Update', bg: '#fffbeb', fg: colors.gold };
+    return { label: 'Earnings Update', bg: 'rgba(255, 184, 0, 0.12)', fg: colors.accentAmber };
   }
-  return { label: 'Material Change', bg: colors.receiptPreviousBg, fg: colors.danger };
+  return { label: 'Material Change', bg: colors.highlight, fg: colors.accentAmber };
 }
 
 export function AlertDetailScreen({ route, navigation }: Props) {
@@ -107,11 +109,11 @@ export function AlertDetailScreen({ route, navigation }: Props) {
     <View style={styles.flex}>
       <View style={[styles.navBar, { paddingTop: insets.top + spacing.sm }]}>
         <PressableScale onPress={() => navigation.goBack()} style={styles.navBtn}>
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+          <ChevronLeft size={24} color={colors.textPrimary} />
         </PressableScale>
         <Text style={styles.navTitle}>{alert.ticker}</Text>
         <PressableScale style={styles.navBtn} onPress={() => Linking.openURL(secUrl)}>
-          <Ionicons name="share-outline" size={22} color={colors.textPrimary} />
+          <Share2 size={20} color={colors.textPrimary} />
         </PressableScale>
       </View>
 
@@ -143,30 +145,29 @@ export function AlertDetailScreen({ route, navigation }: Props) {
         </View>
 
         {viewMode === 'diff' && (alert.diff_ops?.length ?? 0) > 0 ? (
-          <View style={styles.diffCard}>
+          <Animated.View entering={FadeInUp.duration(400)} style={styles.diffCard}>
             <DiffText operations={alert.diff_ops!} />
-          </View>
+          </Animated.View>
         ) : (
           <>
-            <View style={styles.receiptPrevious}>
+            <Animated.View entering={FadeInUp.duration(400).delay(80)} style={styles.receiptPrevious}>
               <Text style={styles.receiptLabelPrev}>PREVIOUS</Text>
               <Text style={styles.receiptBody}>{alert.old_text ?? '—'}</Text>
-            </View>
+            </Animated.View>
 
-            <View style={styles.receiptCurrent}>
-              <Text style={styles.receiptLabelCurr}>CURRENT</Text>
-              {newText ? (
-                <HighlightedText
-                  text={newText}
-                  highlightStart={highlight.start}
-                  highlightEnd={highlight.end}
-                  style={styles.receiptBody}
-                  dimSurrounding
+            <Animated.View entering={FadeInUp.duration(450).delay(160)} style={styles.receiptCurrent}>
+              {newText && activeReceipt ? (
+                <ReceiptHighlight
+                  sentence={newText.slice(highlight.start, highlight.end) || newText.slice(0, 280)}
+                  explanation={alert.summary ?? undefined}
+                  disclaimer={
+                    <InvestmentDisclaimer style={{ marginTop: spacing.lg }} />
+                  }
                 />
               ) : (
                 <Text style={styles.receiptBody}>—</Text>
               )}
-            </View>
+            </Animated.View>
           </>
         )}
 
@@ -203,8 +204,8 @@ export function AlertDetailScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.backgroundSubtle },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  flex: { flex: 1, backgroundColor: colors.background },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -212,7 +213,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
     backgroundColor: colors.background,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    borderBottomColor: colors.border,
   },
   navBtn: {
     width: 44,
@@ -278,8 +279,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   toggleActive: {
-    backgroundColor: colors.primaryDark,
-    borderColor: colors.primaryDark,
+    backgroundColor: colors.accentGreen,
+    borderColor: colors.accentGreen,
   },
   toggleText: { ...typography.caption, fontWeight: '600', color: colors.textSecondary },
   toggleTextActive: { color: colors.white },
@@ -343,18 +344,18 @@ const styles = StyleSheet.create({
   outlineBtnText: {
     ...typography.body,
     fontWeight: '600',
-    color: colors.primaryDark,
+    color: colors.accentGreen,
   },
   primaryBtn: {
     flex: 1,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.accentGreen,
     borderRadius: radius.md,
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
   primaryBtnText: {
     ...typography.body,
-    fontWeight: '600',
-    color: colors.white,
+    fontWeight: '700',
+    color: colors.background,
   },
 });

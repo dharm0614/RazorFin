@@ -1,6 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 
+import { colors } from '../constants/theme';
+
 interface Op {
   type: string;
   text: string;
@@ -24,19 +26,36 @@ export function DiffText({ operations }: { operations: Op[] }) {
             </Text>
           );
         }
-        return <Text key={i}>{op.text}</Text>;
+        return (
+          <Text key={i} style={styles.equal}>
+            {op.text}
+          </Text>
+        );
       })}
     </Text>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { fontSize: 15, lineHeight: 24, color: '#111827' },
+  base: {
+    fontSize: 15,
+    lineHeight: 26,
+    color: colors.textPrimary,
+  },
+  equal: {
+    color: colors.textSecondary,
+  },
   delete: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    backgroundColor: colors.diffDeleteBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.danger,
     textDecorationLine: 'line-through',
+    color: colors.textPrimary,
   },
   insert: {
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    backgroundColor: colors.diffInsertBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accentGreen,
+    color: colors.textPrimary,
   },
 });

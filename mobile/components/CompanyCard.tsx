@@ -1,12 +1,14 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, View } from 'react-native';
+import { TrendingDown, TrendingUp, X } from 'lucide-react-native';
 
 import type { StockPriceData } from '../api/stockPrices';
-import { colors, radius, shadows, spacing, typography } from '../constants/theme';
-import { filingActivityDotColor, filingActivityStatus } from '../utils/filingActivity';
+import { colors, radius, spacing, typography } from '../constants/theme';
+import { filingActivityStatus } from '../utils/filingActivity';
 import { PressableScale } from './ui/PressableScale';
-import { FilingActivityIndicator } from './FilingActivityIndicator';
+import { GlowingDot } from './ui/GlowingDot';
+import { AnimatedNumber } from './ui/AnimatedNumber';
+import { Shimmer } from './ui/Shimmer';
 
 export interface CompanyCardData {
   ticker: string;
@@ -32,6 +34,15 @@ interface Props {
   priceLoading?: boolean;
 }
 
+function dotVariant(
+  status: ReturnType<typeof filingActivityStatus>
+): 'green' | 'amber' | 'gray' | 'unavailable' {
+  if (status === 'changes') return 'amber';
+  if (status === 'no_changes') return 'green';
+  if (status === 'unavailable') return 'unavailable';
+  return 'gray';
+}
+
 export function CompanyCard({
   item,
   onPress,
@@ -45,84 +56,90 @@ export function CompanyCard({
     item.data_status === 'fetching' ||
     item.data_status === 'pending' ||
     item.build_status === 'building';
+  const isLoading = isFetching || priceLoading;
   const status = filingActivityStatus(
     item.last_filing_date,
     item.build_status,
     item.material_changes_detected ?? false,
     item.data_status
   );
-  const accent = filingActivityDotColor(status);
+  const borderColor =
+    item.material_changes_detected ? colors.accentAmber : colors.accentGreen;
+  const pulseDot = status === 'changes';
+
+  const onDotPress = () => {
+    if (status === 'changes' && onPressChanges) onPressChanges();
+    else if (status === 'no_changes' && onPressFiling) onPressFiling();
+  };
 
   return (
     <View style={styles.cardOuter}>
-      {onRemove ? (
-        <Pressable
-          style={styles.removeBtn}
-          onPress={onRemove}
-          hitSlop={8}
-          accessibilityLabel={`Remove ${item.ticker} from portfolio`}
+      <PressableScale style={[styles.card, { borderLeftColor: borderColor }]} onPress={onPress}>
+        <PressableScale
+          style={styles.dotSlot}
+          onPress={onDotPress}
+          disabled={!onPressChanges && !onPressFiling}
+          scaleTo={0.92}
         >
-          <Ionicons name="close" size={16} color={colors.textTertiary} />
-        </Pressable>
-      ) : null}
-      <PressableScale
-        style={[styles.card, { borderLeftColor: accent }]}
-        onPress={onPress}
-        scaleTo={0.98}
-      >
-        <View style={styles.left}>
-          <Text style={styles.ticker}>{item.ticker}</Text>
-          <Text style={styles.name} numberOfLines={1}>
-            {item.company_name ?? '—'}
-          </Text>
+          <GlowingDot variant={dotVariant(status)} pulse={pulseDot} size={10} />
+        </PressableScale>
+
+        {onRemove ? (
+          <PressableScale style={styles.removeBtn} onPress={onRemove} scaleTo={0.9}>
+            <X size={14} color={colors.textSecondary} />
+          </PressableScale>
+        ) : null}
+
+        <View style={styles.body}>
+          <View style={styles.topRow}>
+            <View style={styles.left}>
+              <Text style={styles.ticker}>{item.ticker}</Text>
+              <Text style={styles.name} numberOfLines={1}>
+                {item.company_name ?? '—'}
+              </Text>
+            </View>
+            <View style={styles.priceCol}>
+              {isLoading ? (
+                <>
+                  <Shimmer style={styles.shimmerPrice} borderRadius={6} />
+                  <Shimmer style={styles.shimmerChange} borderRadius={4} />
+                </>
+              ) : stock ? (
+                <>
+                  <AnimatedNumber
+                    value={stock.price}
+                    formatter={(n) => `$${n.toFixed(2)}`}
+                    style={styles.price}
+                  />
+                  <View style={styles.changeRow}>
+                    {stock.isUp ? (
+                      <TrendingUp size={13} color={colors.success} />
+                    ) : (
+                      <TrendingDown size={13} color={colors.danger} />
+                    )}
+                    <AnimatedNumber
+                      value={Math.abs(stock.changePercent)}
+                      formatter={(n) => `${stock.isUp ? '+' : '-'}${n.toFixed(1)}%`}
+                      style={{
+                        fontSize: 13,
+                        fontWeight: '600',
+                        color: stock.isUp ? colors.success : colors.danger,
+                      }}
+                    />
+                  </View>
+                </>
+              ) : (
+                <Text style={styles.price}>—</Text>
+              )}
+            </View>
+          </View>
+
           {item.material_changes_detected && item.change_summary ? (
             <Text style={styles.changePreview} numberOfLines={2}>
               {item.change_summary}
-              {item.last_filing_type && item.last_filing_date
-                ? ` · ${item.last_filing_type} ${new Date(item.last_filing_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
-                : ''}
             </Text>
           ) : null}
         </View>
-        <View style={styles.center}>
-          {isFetching ? (
-            <Text style={styles.building}>Loading filings…</Text>
-          ) : priceLoading ? (
-            <ActivityIndicator size="small" color={colors.primaryDark} />
-          ) : stock ? (
-            <>
-              <Text style={styles.price}>${stock.price.toFixed(2)}</Text>
-              <View style={styles.changeRow}>
-                <Ionicons
-                  name={stock.isUp ? 'arrow-up' : 'arrow-down'}
-                  size={13}
-                  color={stock.isUp ? colors.success : colors.danger}
-                />
-                <Text
-                  style={[
-                    styles.change,
-                    { color: stock.isUp ? colors.success : colors.danger },
-                  ]}
-                >
-                  {stock.isUp ? '+' : ''}
-                  {stock.changePercent.toFixed(1)}%
-                </Text>
-              </View>
-            </>
-          ) : (
-            <Text style={styles.price}>—</Text>
-          )}
-        </View>
-        <FilingActivityIndicator
-          lastFilingDate={item.last_filing_date}
-          lastFilingType={item.last_filing_type}
-          materialChangesDetected={item.material_changes_detected ?? false}
-          unreadChanges={item.unread_changes ?? false}
-          buildStatus={item.build_status}
-          dataStatus={item.data_status}
-          onPressChanges={onPressChanges}
-          onPressFiling={onPressFiling}
-        />
       </PressableScale>
     </View>
   );
@@ -130,77 +147,94 @@ export function CompanyCard({
 
 const styles = StyleSheet.create({
   cardOuter: {
-    position: 'relative',
     marginBottom: spacing.sm,
   },
-  removeBtn: {
-    position: 'absolute',
-    top: spacing.xs,
-    right: spacing.xs,
-    zIndex: 2,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.inputBackground,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
   card: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: colors.cardBackground,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.border,
     borderLeftWidth: 3,
     padding: spacing.base,
     paddingTop: spacing.lg,
-    ...shadows.card,
+    position: 'relative',
   },
-  left: { flex: 1, minWidth: 0 },
-  center: {
-    alignItems: 'flex-end',
-    marginRight: spacing.sm,
-    minWidth: 88,
-    minHeight: 40,
+  dotSlot: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    zIndex: 2,
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing['2xl'] + spacing.sm,
+    zIndex: 2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.background,
+    alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
+  body: {
+    paddingRight: spacing.xl,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  left: { flex: 1, minWidth: 0, paddingRight: spacing.sm },
   ticker: {
-    ...typography.title,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '700',
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
   },
   name: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 13,
+    fontWeight: '300',
+    color: colors.textSecondary,
     marginTop: 2,
   },
-  changePreview: {
-    ...typography.caption,
-    color: colors.warning,
-    marginTop: 6,
-    lineHeight: 18,
-    fontWeight: '500',
+  priceCol: {
+    alignItems: 'flex-end',
+    minWidth: 88,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  shimmerPrice: {
+    width: 72,
+    height: 20,
+    marginBottom: 6,
+  },
+  shimmerChange: {
+    width: 48,
+    height: 14,
   },
   price: {
-    fontSize: 20,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
     color: colors.textPrimary,
   },
   changeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 3,
     marginTop: 2,
   },
   change: {
     fontSize: 13,
     fontWeight: '600',
   },
-  building: {
-    ...typography.caption,
-    fontWeight: '600',
+  changePreview: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: colors.accentAmber,
+    marginTop: spacing.sm,
+    lineHeight: 18,
   },
 });

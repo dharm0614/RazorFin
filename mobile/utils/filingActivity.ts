@@ -1,10 +1,10 @@
 export type FilingActivityStatus = 'loading' | 'no_changes' | 'changes' | 'unavailable';
 
 export const FILING_DOT_COLORS = {
-  no_changes: '#22c55e',
-  changes: '#eab308',
-  loading: '#9ca3af',
-  unavailable: '#9ca3af',
+  no_changes: '#00D26A',
+  changes: '#FFB800',
+  loading: '#8B8FA8',
+  unavailable: '#8B8FA8',
 } as const;
 
 export const UNREAD_BADGE_COLOR = '#3b82f6';

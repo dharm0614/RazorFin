@@ -64,8 +64,8 @@ function AuthNavigator() {
 const stackScreenOptions = {
   ...screenTransition,
   headerStyle: { backgroundColor: colors.background },
-  headerTintColor: colors.primaryDark,
-  headerTitleStyle: { fontWeight: '600' as const },
+  headerTintColor: colors.accentGreen,
+  headerTitleStyle: { fontWeight: '600' as const, color: colors.textPrimary },
 };
 
 const homeStackScreenOptions = {

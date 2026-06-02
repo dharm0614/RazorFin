@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { DimensionValue, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -12,13 +12,18 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors, radius } from '../../constants/theme';
 
 interface Props {
-  width: number | `${number}%`;
-  height: number;
-  style?: StyleProp<ViewStyle>;
+  width?: DimensionValue;
+  height?: number;
   borderRadius?: number;
+  style?: StyleProp<ViewStyle>;
 }
 
-export function Shimmer({ width, height, style, borderRadius = radius.sm }: Props) {
+export function Shimmer({
+  width = '100%',
+  height = 16,
+  borderRadius = radius.md,
+  style,
+}: Props) {
   const translateX = useSharedValue(-200);
 
   useEffect(() => {
@@ -29,23 +34,17 @@ export function Shimmer({ width, height, style, borderRadius = radius.sm }: Prop
     );
   }, [translateX]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
+  const shimmerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
   }));
 
   return (
-    <View
-      style={[
-        styles.base,
-        { width, height, borderRadius, overflow: 'hidden' },
-        style,
-      ]}
-    >
-      <Animated.View style={[styles.shimmerWrap, animatedStyle]}>
+    <View style={[{ width, height, borderRadius, overflow: 'hidden' }, styles.container, style]}>
+      <Animated.View style={[styles.shimmerTrack, shimmerStyle]}>
         <LinearGradient
-          colors={['#e8eff0', '#f4f7f8', '#e8eff0']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
+          colors={['transparent', 'rgba(255,255,255,0.08)', 'transparent']}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
           style={styles.gradient}
         />
       </Animated.View>
@@ -54,15 +53,15 @@ export function Shimmer({ width, height, style, borderRadius = radius.sm }: Prop
 }
 
 const styles = StyleSheet.create({
-  base: {
+  container: {
     backgroundColor: colors.border,
   },
-  shimmerWrap: {
+  shimmerTrack: {
+    ...StyleSheet.absoluteFillObject,
     width: '200%',
-    height: '100%',
   },
   gradient: {
     flex: 1,
-    width: '100%',
+    width: '50%',
   },
 });

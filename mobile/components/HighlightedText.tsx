@@ -12,9 +12,6 @@ interface Props {
   dimSurrounding?: boolean;
 }
 
-/**
- * Renders text with Google Docs–style yellow highlight on [highlightStart, highlightEnd).
- */
 export function HighlightedText({
   text,
   highlightStart,
@@ -37,7 +34,7 @@ export function HighlightedText({
   }, [text, highlightStart, highlightEnd]);
 
   return (
-    <Text style={style}>
+    <Text style={[styles.base, style]}>
       {parts.map((part, i) => (
         <Text
           key={i}
@@ -57,12 +54,19 @@ export function HighlightedText({
 }
 
 const styles = StyleSheet.create({
+  base: {
+    color: colors.textPrimary,
+    lineHeight: 24,
+  },
   highlight: {
     backgroundColor: colors.highlight,
-    borderRadius: 4,
-    paddingHorizontal: 2,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.highlightBorder,
+    paddingHorizontal: 4,
+    color: colors.textPrimary,
   },
   dimmed: {
-    opacity: 0.7,
+    opacity: 0.55,
+    color: colors.textSecondary,
   },
 });

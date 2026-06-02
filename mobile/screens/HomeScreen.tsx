@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,6 +26,7 @@ import {
 } from '../components/PortfolioChatBar';
 import { PortfolioChartIllustration } from '../components/icons/PortfolioChartIllustration';
 import { EmptyState } from '../components/ui/EmptyState';
+import { SpinningLogoRefresh } from '../components/ui/SpinningLogoRefresh';
 import { HomeSkeleton } from '../components/ui/HomeSkeleton';
 import { PressableScale } from '../components/ui/PressableScale';
 import { DEMO_HOLDINGS } from '../constants/demoPortfolio';
@@ -203,6 +204,7 @@ export function HomeScreen({ navigation }: Props) {
 
   const scrollListHeader = (
     <>
+      <SpinningLogoRefresh visible={refreshing} />
       <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
       <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
       {pulse ? (
@@ -235,7 +237,9 @@ export function HomeScreen({ navigation }: Props) {
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
         <View style={styles.headerRow}>
-          <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
+          <View style={styles.logoGlow}>
+            <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
+          </View>
           <Text style={styles.headerBrand}>RazorFin</Text>
           <View style={{ flex: 1 }} />
           <PressableScale
@@ -243,14 +247,14 @@ export function HomeScreen({ navigation }: Props) {
             onPress={() => navigationRef.navigate('EarningsCalendar')}
             scaleTo={0.95}
           >
-            <Ionicons name="calendar-outline" size={20} color={colors.textPrimary} />
+            <Calendar size={20} color={colors.textPrimary} />
           </PressableScale>
           <PressableScale
             style={[styles.bellBtn, { marginLeft: spacing.sm }]}
             onPress={() => navigation.getParent()?.navigate('Alerts')}
             scaleTo={0.95}
           >
-            <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
+            <Bell size={20} color={colors.textPrimary} />
             {hasUnreadAlerts ? <View style={styles.bellDot} /> : null}
           </PressableScale>
           <PressableScale
@@ -258,7 +262,7 @@ export function HomeScreen({ navigation }: Props) {
             onPress={() => navigationRef.navigate('Settings')}
             scaleTo={0.95}
           >
-            <Ionicons name="settings-outline" size={20} color={colors.textPrimary} />
+            <Settings size={20} color={colors.textPrimary} />
           </PressableScale>
         </View>
       </View>
@@ -339,8 +343,8 @@ export function HomeScreen({ navigation }: Props) {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={colors.primaryDark}
-              colors={[colors.primaryDark]}
+              tintColor={colors.accentGreen}
+              colors={[colors.accentGreen]}
             />
           }
           contentContainerStyle={[
@@ -359,7 +363,7 @@ export function HomeScreen({ navigation }: Props) {
           }}
           scaleTo={0.95}
         >
-          <Ionicons name="add" size={22} color={colors.white} />
+          <Plus size={22} color={colors.white} />
         </PressableScale>
       )}
 
@@ -397,23 +401,38 @@ export function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.backgroundSubtle },
+  container: { flex: 1, backgroundColor: colors.background },
   header: {
     backgroundColor: colors.background,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerLogo: { width: 28, height: 28, marginRight: spacing.sm },
-  headerBrand: { ...typography.title },
+  logoGlow: {
+    shadowColor: colors.accentGreen,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 8,
+    marginRight: spacing.sm,
+  },
+  headerLogo: { width: 28, height: 28 },
+  headerBrand: {
+    ...typography.title,
+    color: colors.textPrimary,
+    fontWeight: '700',
+  },
   bellBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.inputBackground,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -438,8 +457,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   greetingSub: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 13,
+    fontWeight: '300',
+    color: colors.textSecondary,
     marginTop: 2,
     marginBottom: spacing.base,
   },
@@ -449,9 +469,13 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.accentGreen,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: colors.accentGreen,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
   },
   modalOverlay: {
     flex: 1,
@@ -459,10 +483,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modal: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.cardBackground,
     padding: spacing.xl,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   modalTitle: { ...typography.title, marginBottom: spacing.md },
   input: {
@@ -472,22 +498,24 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
     ...typography.body,
+    backgroundColor: colors.background,
+    color: colors.textPrimary,
   },
   modalPrimary: {
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.accentGreen,
     paddingVertical: spacing.md,
     borderRadius: radius.md,
     alignItems: 'center',
   },
   modalPrimaryText: {
     ...typography.body,
-    fontWeight: '600',
-    color: colors.white,
+    fontWeight: '700',
+    color: colors.background,
   },
   cancel: {
     ...typography.body,
     textAlign: 'center',
-    color: colors.textTertiary,
+    color: colors.textSecondary,
     marginTop: spacing.md,
   },
 });

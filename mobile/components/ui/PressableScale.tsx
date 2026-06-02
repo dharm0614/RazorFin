@@ -20,7 +20,7 @@ interface Props extends PressableProps {
 export function PressableScale({
   children,
   style,
-  scaleTo = 0.97,
+  scaleTo = 0.96,
   enableHaptic = true,
   onPressIn,
   onPressOut,

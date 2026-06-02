@@ -1,22 +1,54 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
+import { Bell, Home, LucideIcon, MessageCircle, Search } from 'lucide-react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, spacing, typography } from '../../constants/theme';
 import { PressableScale } from './PressableScale';
 import { PulsingBadge } from './PulsingBadge';
 
-const TAB_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-  Home: 'home-outline',
-  Search: 'search-outline',
-  Alerts: 'notifications-outline',
-  Chat: 'chatbubble-ellipses-outline',
+const TAB_ICONS: Record<string, LucideIcon> = {
+  Home,
+  Search,
+  Alerts: Bell,
+  Chat: MessageCircle,
 };
 
 interface Props extends BottomTabBarProps {
   unreadAlerts?: number;
+}
+
+function TabIcon({
+  name,
+  focused,
+  color,
+}: {
+  name: string;
+  focused: boolean;
+  color: string;
+}) {
+  const scale = useSharedValue(focused ? 1.1 : 1);
+
+  useEffect(() => {
+    scale.value = withSpring(focused ? 1.12 : 1, { damping: 12, stiffness: 280 });
+  }, [focused, scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const Icon = TAB_ICONS[name] ?? Home;
+  return (
+    <Animated.View style={animStyle}>
+      <Icon size={22} color={color} />
+    </Animated.View>
+  );
 }
 
 export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 }: Props) {
@@ -33,7 +65,7 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
               ? options.title
               : route.name;
         const isFocused = state.index === index;
-        const color = isFocused ? colors.primaryDark : colors.textTertiary;
+        const color = isFocused ? colors.accentGreen : colors.textSecondary;
 
         const onPress = () => {
           if (route.name === 'Home') {
@@ -51,24 +83,17 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
         };
 
         return (
-          <PressableScale
-            key={route.key}
-            style={styles.tab}
-            onPress={onPress}
-            enableHaptic
-          >
+          <PressableScale key={route.key} style={styles.tab} onPress={onPress} enableHaptic>
             {isFocused ? <View style={styles.indicator} /> : <View style={styles.indicatorSpacer} />}
             <View style={styles.iconWrap}>
-              <Ionicons
-                name={TAB_ICONS[route.name] ?? 'ellipse-outline'}
-                size={24}
-                color={color}
-              />
+              <TabIcon name={route.name} focused={isFocused} color={color} />
               {route.name === 'Alerts' && unreadAlerts > 0 ? (
                 <PulsingBadge count={unreadAlerts} />
               ) : null}
             </View>
-            <Text style={[styles.label, { color }]}>{label}</Text>
+            <Text style={[styles.label, { color, fontWeight: isFocused ? '600' : '400' }]}>
+              {label}
+            </Text>
           </PressableScale>
         );
       })}
@@ -79,9 +104,9 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
-    backgroundColor: colors.background,
+    backgroundColor: colors.cardBackground,
     borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
+    borderTopColor: colors.border,
     paddingTop: spacing.sm,
     minHeight: 83,
   },
@@ -94,7 +119,7 @@ const styles = StyleSheet.create({
     width: spacing.xl,
     height: 2,
     borderRadius: 1,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.accentGreen,
     marginBottom: spacing.xs,
   },
   indicatorSpacer: {
