@@ -94,13 +94,29 @@ export function ChatScreen({ route }: Props) {
           receipts: res.receipts,
         },
       ]);
-    } catch {
+    } catch (err: unknown) {
+      const detail =
+        err &&
+        typeof err === 'object' &&
+        'response' in err &&
+        (err as { response?: { data?: { detail?: string }; status?: number } }).response
+          ?.data?.detail;
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      let message = 'Sorry, I could not answer that. Check your credits or connection.';
+      if (status === 429) {
+        message = 'You have used all your query credits. Upgrade to Platinum for unlimited queries.';
+      } else if (typeof detail === 'string' && detail.length > 0) {
+        message = `Sorry, I could not answer that. (${detail})`;
+      }
+      if (__DEV__) {
+        console.warn('[ChatScreen] query failed', status, detail, err);
+      }
       setMessages((m) => [
         ...m,
         {
           id: `${Date.now()}-err`,
           role: 'assistant',
-          text: 'Sorry, I could not answer that. Check your credits or connection.',
+          text: message,
         },
       ]);
     } finally {

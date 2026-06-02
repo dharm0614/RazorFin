@@ -6,10 +6,12 @@ import asyncio
 import logging
 import os
 import re
+from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 from uuid import UUID
 
 import anthropic
+import numpy as np
 from sqlalchemy import select
 from voyageai import Client as VoyageClient
 
@@ -26,12 +28,27 @@ VOYAGE_MODEL = os.getenv("VOYAGE_MODEL", "voyage-finance-2")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 TOP_K = 8
 MAX_TOKENS = 1000
+PINECONE_FETCH_BATCH = 100
+DB_CHUNK_ID_LIMIT = 8000
 
 _CITE_PATTERN = re.compile(
     r"\[CITE:([0-9a-fA-F\-]{36})\]|CITE:([0-9a-fA-F\-]{36})",
 )
 
 DEFAULT_SOURCE_TYPES: tuple[str, ...] = ("filing", "transcript", "insider")
+
+_EMPTY_ANSWER = (
+    "I searched our database but couldn't find specific information about that for "
+    "this company. This may mean the topic wasn't covered in recent filings or the "
+    "company hasn't filed on this topic recently."
+)
+
+
+@dataclass
+class _VectorMatch:
+    id: str
+    score: float
+    metadata: dict[str, Any]
 
 
 def _embed_question_sync(question: str, api_key: str) -> list[float]:
@@ -116,7 +133,86 @@ def _build_user_message(question: str, chunks: list[Chunk]) -> str:
     return "\n".join(parts)
 
 
-async def _query_pinecone(
+async def _get_db_chunk_ids(
+    ticker: str,
+    source_types: list[str],
+    filing_id: Optional[str] = None,
+) -> list[UUID]:
+    ticker_upper = ticker.upper()
+    async with AsyncSessionLocal() as session:
+        stmt = select(Chunk.id).where(Chunk.ticker == ticker_upper)
+        if source_types:
+            stmt = stmt.where(Chunk.source_type.in_(source_types))
+        if filing_id:
+            try:
+                fid = UUID(str(filing_id))
+            except ValueError:
+                return []
+            stmt = stmt.where(Chunk.filing_id == fid)
+        stmt = stmt.limit(DB_CHUNK_ID_LIMIT)
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+
+async def _query_pinecone_db_scoped(
+    question_vector: list[float],
+    ticker: str,
+    source_types: list[str],
+    filing_id: Optional[str] = None,
+) -> list[_VectorMatch]:
+    """
+    Rank vectors only for chunk IDs that exist in Postgres for this ticker.
+
+    Global Pinecone semantic search can return vectors from a legacy ingest whose
+    chunk rows are not in the app database; scoping to DB ids fixes empty retrieval.
+    """
+    chunk_ids = await _get_db_chunk_ids(ticker, source_types, filing_id=filing_id)
+    if not chunk_ids:
+        logger.warning(
+            "No DB chunks for ticker=%s sources=%s filing_id=%s",
+            ticker,
+            source_types,
+            filing_id,
+        )
+        return []
+
+    index = get_index()
+    query = np.asarray(question_vector, dtype=np.float32)
+    norm = float(np.linalg.norm(query))
+    if norm > 0:
+        query = query / norm
+
+    scored: list[tuple[float, str]] = []
+    id_strs = [str(cid) for cid in chunk_ids]
+
+    for offset in range(0, len(id_strs), PINECONE_FETCH_BATCH):
+        batch = id_strs[offset : offset + PINECONE_FETCH_BATCH]
+        fetched = await asyncio.to_thread(index.fetch, ids=batch)
+        vectors = fetched.vectors or {}
+        for vector_id, record in vectors.items():
+            values = record.values
+            if not values:
+                continue
+            vec = np.asarray(values, dtype=np.float32)
+            vec_norm = float(np.linalg.norm(vec))
+            if vec_norm <= 0:
+                continue
+            score = float(np.dot(query, vec / vec_norm))
+            scored.append((score, vector_id))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    top = scored[:TOP_K]
+    logger.info(
+        "DB-scoped Pinecone for %s: %s DB chunks, %s embedded, top_k=%s",
+        ticker.upper(),
+        len(chunk_ids),
+        len(scored),
+        len(top),
+    )
+    return [_VectorMatch(id=vid, score=score, metadata={}) for score, vid in top]
+
+
+async def _query_pinecone_global(
     question_vector: list[float],
     ticker: str,
     filing_type: Optional[str],
@@ -142,6 +238,26 @@ async def _query_pinecone(
         filter=filters,
     )
     return list(result.matches or [])
+
+
+def _matches_to_chunk_ids(matches: Sequence[Any]) -> list[UUID]:
+    chunk_ids: list[UUID] = []
+    for match in matches:
+        try:
+            chunk_ids.append(UUID(match.id))
+            continue
+        except ValueError:
+            pass
+        meta = getattr(match, "metadata", None) or {}
+        meta_id = meta.get("chunk_id")
+        if meta_id:
+            try:
+                chunk_ids.append(UUID(str(meta_id)))
+            except ValueError:
+                logger.warning("Invalid chunk id in metadata: %s", meta_id)
+        else:
+            logger.warning("Pinecone match id is not a valid UUID: %s", match.id)
+    return chunk_ids
 
 
 async def _fetch_chunks(chunk_ids: list[UUID]) -> list[Chunk]:
@@ -176,6 +292,16 @@ async def _call_claude(user_message: str) -> str:
     return "".join(parts)
 
 
+def _is_stale_cached_answer(answer: str) -> bool:
+    lowered = answer.lower()
+    return (
+        "no passages were provided" in lowered
+        or "share the specific sec" in lowered
+        or "please share" in lowered
+        or "based on the filings available in our database, i cannot find" in lowered
+    )
+
+
 async def run_rag_query(
     question: str,
     ticker: str,
@@ -189,7 +315,7 @@ async def run_rag_query(
     """
     Run the full RAG pipeline for a subscriber question against a ticker's sources.
 
-    Steps: embed question → Pinecone top-8 → fetch chunks → Claude → citations → receipts.
+    Steps: embed → DB-scoped Pinecone top-8 → fetch chunks → Claude → citations.
     """
     _ = user_id
     resolved_sources = _normalize_source_types(source_types)
@@ -197,63 +323,49 @@ async def run_rag_query(
         resolved_sources = ["filing"]
 
     question_vector = await embed_question(question)
-
     ticker_upper = ticker.upper()
+
     if use_cache and not filing_id:
-        cached = await get_cached_response(question_vector, ticker_upper)
-        if cached is not None:
-            answer = str(cached.get("answer", "")).lower()
-            if (
-                "no passages were provided" in answer
-                or "share the specific sec" in answer
-                or "please share" in answer
-            ):
-                cached = None
-            else:
-                return cached
-
-    matches = await _query_pinecone(
-        question_vector, ticker, filing_type, resolved_sources, filing_id=filing_id
-    )
-    if not matches and ticker and not filing_id:
-        index = get_index()
-        result = await asyncio.to_thread(
-            index.query,
-            vector=question_vector,
-            top_k=TOP_K,
-            include_metadata=True,
-            filter={"ticker": {"$eq": ticker_upper}},
-        )
-        matches = list(result.matches or [])
-        logger.info(
-            "Pinecone broad ticker retry for %s returned %s matches",
-            ticker,
-            len(matches),
-        )
-
-    chunk_ids: list[UUID] = []
-    for match in matches:
         try:
-            chunk_ids.append(UUID(match.id))
-        except ValueError:
-            meta_id = (match.metadata or {}).get("chunk_id")
-            if meta_id:
-                try:
-                    chunk_ids.append(UUID(str(meta_id)))
-                except ValueError:
-                    logger.warning("Invalid chunk id in metadata: %s", meta_id)
-            else:
-                logger.warning("Pinecone match id is not a valid UUID: %s", match.id)
+            cached = await get_cached_response(question_vector, ticker_upper)
+            if cached is not None and not _is_stale_cached_answer(
+                str(cached.get("answer", ""))
+            ):
+                return cached
+        except Exception:
+            logger.exception("RAG cache read failed for %s — continuing without cache", ticker_upper)
 
+    matches: list[Any] = await _query_pinecone_db_scoped(
+        question_vector,
+        ticker,
+        resolved_sources,
+        filing_id=filing_id,
+    )
+
+    if not matches and not filing_id:
+        logger.warning(
+            "DB-scoped search empty for %s — falling back to global Pinecone query",
+            ticker_upper,
+        )
+        matches = await _query_pinecone_global(
+            question_vector,
+            ticker,
+            filing_type,
+            resolved_sources,
+            filing_id=filing_id,
+        )
+
+    chunk_ids = _matches_to_chunk_ids(matches)
     chunks = await _fetch_chunks(chunk_ids)
 
     if not chunks:
-        answer = (
-            "Based on the filings available in our database, I cannot find specific "
-            "information about that. Try asking about a specific company or filing period."
+        logger.warning(
+            "RAG retrieval found %s Pinecone matches but 0 DB chunks for %s",
+            len(matches),
+            ticker_upper,
         )
-        result = {
-            "answer": answer,
+        return {
+            "answer": _EMPTY_ANSWER,
             "receipts": [],
             "chunks_retrieved": len(matches),
             "chunks_cited": 0,
@@ -262,7 +374,6 @@ async def run_rag_query(
             "source_types": resolved_sources,
             "from_cache": False,
         }
-        return result
 
     user_message = _build_user_message(question, chunks)
     answer = await _call_claude(user_message)
@@ -281,6 +392,10 @@ async def run_rag_query(
         "from_cache": False,
     }
 
-    await cache_response(question, question_vector, ticker_upper, result)
+    if use_cache and not filing_id:
+        try:
+            await cache_response(question, question_vector, ticker_upper, result)
+        except Exception:
+            logger.exception("RAG cache write failed for %s", ticker_upper)
 
     return result

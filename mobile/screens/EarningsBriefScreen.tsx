@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ChevronDown, ChevronLeft } from 'lucide-react-native';
+import { Bot, ChevronDown, ChevronLeft } from 'lucide-react-native';
 
 import { companies } from '../api/client';
 import type { EarningsBrief, EarningsBriefSection, Receipt } from '../api/types';
@@ -20,6 +20,7 @@ import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import { useTrial } from '../context/TrialContext';
 import { navigationRef } from '../navigation/navigationRef';
 import type { HomeStackParamList, RootStackParamList } from '../navigation/types';
 
@@ -98,9 +99,30 @@ function SectionCard({
 
 export function EarningsBriefScreen({ route, navigation }: Props) {
   const { ticker } = route.params;
+  const { requireTrial } = useTrial();
   const [brief, setBrief] = useState<EarningsBrief | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
+
+  const openAskAi = useCallback(() => {
+    const chatParams = {
+      ticker,
+      autoFocus: true,
+      filingLabel: `${ticker} Pre-Earnings Brief`,
+    };
+    const navState = navigation.getState();
+    const hasChatRoute = navState.routeNames.includes('Chat');
+    if (hasChatRoute) {
+      navigation.navigate('Chat', chatParams);
+      return;
+    }
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('Main', {
+        screen: 'Home',
+        params: { screen: 'Chat', params: chatParams },
+      });
+    }
+  }, [navigation, ticker]);
 
   const goBack = useCallback(() => {
     if (navigation.canGoBack()) {
@@ -127,8 +149,20 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
           <Text style={styles.backLabel}>Back</Text>
         </PressableScale>
       ),
+      headerRight: () => (
+        <PressableScale
+          onPress={() => {
+            if (!requireTrial(openAskAi)) return;
+          }}
+          style={styles.askAiHeaderBtn}
+          enableHaptic={false}
+        >
+          <Bot size={18} color={colors.accentGreen} />
+          <Text style={styles.askAiHeaderText}>Ask AI</Text>
+        </PressableScale>
+      ),
     });
-  }, [navigation, goBack]);
+  }, [navigation, goBack, openAskAi, requireTrial]);
 
   useEffect(() => {
     (async () => {
@@ -186,6 +220,21 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
           {brief.cached ? ' · cached' : ''}
         </Text>
 
+        <PressableScale
+          style={styles.askAiCard}
+          onPress={() => {
+            if (!requireTrial(openAskAi)) return;
+          }}
+        >
+          <Bot size={20} color={colors.accentGreen} />
+          <View style={styles.askAiCardText}>
+            <Text style={styles.askAiTitle}>Ask AI about this brief</Text>
+            <Text style={styles.askAiSub}>
+              Chat is scoped to {ticker} filings and earnings transcripts
+            </Text>
+          </View>
+        </PressableScale>
+
         {sections.map((section, idx) => (
           <SectionCard key={idx} section={section} onCitation={setSelectedReceipt} />
         ))}
@@ -227,6 +276,39 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: colors.accentGreen,
     marginLeft: -2,
+  },
+  askAiHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingLeft: spacing.sm,
+  },
+  askAiHeaderText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.accentGreen,
+  },
+  askAiCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.base,
+    marginBottom: spacing.lg,
+  },
+  askAiCardText: { flex: 1 },
+  askAiTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  askAiSub: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: {

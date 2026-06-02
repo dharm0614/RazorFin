@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import time
+import traceback
 from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID
@@ -18,6 +20,8 @@ from backend.app.database import get_db
 from backend.app.models import Company, User
 from backend.app.rag.pipeline import run_rag_query
 from backend.services.analytics import log_query_event
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
@@ -93,15 +97,36 @@ async def chat_query(
     source_type = _source_type_label(body.source_types)
 
     start = time.perf_counter()
-    rag_result = await run_rag_query(
-        question=body.question,
-        ticker=ticker,
-        user_id=user.id,
-        filing_type=body.filing_type,
-        filing_id=body.filing_id,
-        source_types=body.source_types,
-    )
+    try:
+        rag_result = await run_rag_query(
+            question=body.question,
+            ticker=ticker,
+            user_id=user.id,
+            filing_type=body.filing_type,
+            filing_id=body.filing_id,
+            source_types=body.source_types,
+        )
+    except Exception as exc:
+        logger.error(
+            "chat/query failed user=%s ticker=%s question=%r\n%s",
+            user.id,
+            ticker,
+            body.question[:200],
+            traceback.format_exc(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Chat query failed: {type(exc).__name__}",
+        ) from exc
+
     response_time_ms = int((time.perf_counter() - start) * 1000)
+    logger.info(
+        "chat/query ok ticker=%s chunks_retrieved=%s chunks_cited=%s ms=%s",
+        ticker,
+        rag_result.get("chunks_retrieved"),
+        rag_result.get("chunks_cited"),
+        response_time_ms,
+    )
 
     background_tasks.add_task(
         log_query_event,

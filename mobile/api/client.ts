@@ -186,12 +186,16 @@ export const chat = {
     filingType?: string | null,
     filingId?: string | null
   ): Promise<ChatQueryResponse> {
-    const { data } = await api.post<ChatQueryResponse>('/chat/query', {
-      question,
-      ticker,
-      filing_type: filingType ?? null,
-      filing_id: filingId ?? null,
-    });
+    const { data } = await api.post<ChatQueryResponse>(
+      '/chat/query',
+      {
+        question,
+        ticker,
+        filing_type: filingType ?? null,
+        filing_id: filingId ?? null,
+      },
+      { timeout: 90000 }
+    );
     return data;
   },
 };
