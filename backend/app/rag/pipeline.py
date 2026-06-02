@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 
 VOYAGE_MODEL = os.getenv("VOYAGE_MODEL", "voyage-finance-2")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
-TOP_K = 8
-MAX_TOKENS = 1500
+TOP_K = 15
+MIN_MATCH_SCORE = 0.20
+MAX_TOKENS = 2000
 PINECONE_FETCH_BATCH = 100
 DB_CHUNK_ID_LIMIT = 8000
 
@@ -118,19 +119,16 @@ def _chunk_header(chunk: Chunk) -> str:
     )
 
 
-def _build_user_message(question: str, chunks: list[Chunk]) -> str:
-    parts = [
-        "Answer the subscriber's question using only the passages below.",
-        "",
-        f"QUESTION: {question}",
-        "",
-        "SOURCE PASSAGES:",
-    ]
-    for chunk in chunks:
-        parts.append(
-            f"\nCHUNK [{chunk.id}] | {_chunk_header(chunk)}\n{chunk.raw_text or ''}"
-        )
-    return "\n".join(parts)
+def _build_user_message(question: str, chunks: list[Chunk], ticker: str = "") -> str:
+    from backend.app.rag.chat_messages import build_current_user_message
+
+    return build_current_user_message(
+        question=question,
+        ticker=ticker or None,
+        context_type=None,
+        context_data=None,
+        chunks=chunks,
+    )
 
 
 async def _get_db_chunk_ids(
@@ -201,7 +199,8 @@ async def _query_pinecone_db_scoped(
             scored.append((score, vector_id))
 
     scored.sort(key=lambda item: item[0], reverse=True)
-    top = scored[:TOP_K]
+    filtered = [(score, vid) for score, vid in scored if score > MIN_MATCH_SCORE]
+    top = filtered[:TOP_K]
     logger.info(
         "DB-scoped Pinecone for %s: %s DB chunks, %s embedded, top_k=%s",
         ticker.upper(),
@@ -237,7 +236,8 @@ async def _query_pinecone_global(
         include_metadata=True,
         filter=filters,
     )
-    return list(result.matches or [])
+    matches = list(result.matches or [])
+    return [m for m in matches if float(getattr(m, "score", 0) or 0) > MIN_MATCH_SCORE]
 
 
 def _matches_to_chunk_ids(matches: Sequence[Any]) -> list[UUID]:
@@ -333,7 +333,9 @@ def _is_stale_cached_answer(answer: str) -> bool:
         "no passages were provided" in lowered
         or "share the specific sec" in lowered
         or "please share" in lowered
-        or "based on the filings available in our database, i cannot find" in lowered
+        or         "based on the filings available in our database, i cannot find" in lowered
+        or "i searched our database but couldn't find" in lowered
+        or "couldn't find specific information" in lowered
     )
 
 
@@ -417,23 +419,14 @@ async def run_rag_query(
     matches_count = match_count
 
     if not chunks:
-        logger.warning(
-            "RAG retrieval found %s Pinecone matches but 0 DB chunks for %s",
+        logger.info(
+            "RAG retrieval found %s Pinecone matches but 0 DB chunks for %s — "
+            "answering from model knowledge",
             matches_count,
             ticker_upper,
         )
-        return {
-            "answer": _EMPTY_ANSWER,
-            "receipts": [],
-            "chunks_retrieved": matches_count,
-            "chunks_cited": 0,
-            "ticker": ticker,
-            "question": question,
-            "source_types": resolved_sources,
-            "from_cache": False,
-        }
 
-    user_message = _build_user_message(question, chunks)
+    user_message = _build_user_message(question, chunks, ticker=ticker_upper)
     answer = await _call_claude(user_message)
 
     cited_ids = _parse_cited_chunk_ids(answer)
