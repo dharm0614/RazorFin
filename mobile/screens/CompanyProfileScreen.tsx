@@ -78,8 +78,11 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       headerBackButtonDisplayMode: 'minimal',
       headerRightContainerStyle: {
         paddingRight: Math.max(insets.right, 16),
+        paddingTop: 4,
         alignItems: 'center',
         justifyContent: 'center',
+        minWidth: 48,
+        minHeight: 48,
       },
       headerRight: () => (
         <View style={styles.headerRightWrap}>

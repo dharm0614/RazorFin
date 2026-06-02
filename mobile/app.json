@@ -32,6 +32,7 @@
       "googleServicesFile": "./google-services.json"
     },
     "plugins": [
+      "react-native-keyboard-controller",
       "expo-secure-store",
       "@react-native-community/datetimepicker",
       [
@@ -40,8 +41,7 @@
           "icon": "./assets/icon.png",
           "color": "#0A3D2A"
         }
-      ],
-      "expo-in-app-purchases"
+      ]
     ],
     "extra": {
       "eas": {

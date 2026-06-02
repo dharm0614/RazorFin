@@ -288,8 +288,12 @@ const styles = StyleSheet.create({
   askAiHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
-    paddingLeft: spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginRight: 8,
+    minHeight: 36,
   },
   askAiHeaderText: {
     fontSize: 16,
