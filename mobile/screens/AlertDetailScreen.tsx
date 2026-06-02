@@ -188,6 +188,9 @@ export function AlertDetailScreen({ route, navigation }: Props) {
                   navigation.navigate('Chat', {
                     ticker: ticker ?? alert.ticker ?? '',
                     initialQuestion: `Explain this alert: ${alert.summary?.slice(0, 120)}`,
+                    contextType: 'alert_detail',
+                    contextData: JSON.parse(JSON.stringify(alert)) as Record<string, unknown>,
+                    filingLabel: `${alert.ticker ?? ticker} Alert`,
                   })
                 )
               ) {

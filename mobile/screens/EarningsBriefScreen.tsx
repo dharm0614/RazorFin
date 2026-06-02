@@ -22,6 +22,7 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
 import { navigationRef } from '../navigation/navigationRef';
+import type { ChatScreenParams } from '../navigation/chatParams';
 import type { HomeStackParamList, RootStackParamList } from '../navigation/types';
 
 type Props =
@@ -105,24 +106,27 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
 
   const openAskAi = useCallback(() => {
-    const chatParams = {
+    if (!brief) return;
+    const chatParams: ChatScreenParams = {
       ticker,
       autoFocus: true,
       filingLabel: `${ticker} Pre-Earnings Brief`,
+      contextType: 'pre_earnings_brief',
+      contextData: JSON.parse(JSON.stringify(brief)) as Record<string, unknown>,
+      presentationModal: true,
     };
-    const navState = navigation.getState();
-    const hasChatRoute = navState.routeNames.includes('Chat');
+    const hasChatRoute = navigation.getState().routeNames.includes('Chat');
     if (hasChatRoute) {
-      navigation.navigate('Chat', chatParams);
+      (navigation as { navigate: (screen: 'Chat', params: ChatScreenParams) => void }).navigate(
+        'Chat',
+        chatParams
+      );
       return;
     }
     if (navigationRef.isReady()) {
-      navigationRef.navigate('Main', {
-        screen: 'Home',
-        params: { screen: 'Chat', params: chatParams },
-      });
+      navigationRef.navigate('ContextChat', chatParams);
     }
-  }, [navigation, ticker]);
+  }, [navigation, ticker, brief]);
 
   const goBack = useCallback(() => {
     if (navigation.canGoBack()) {

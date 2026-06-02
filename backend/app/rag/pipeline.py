@@ -273,7 +273,11 @@ async def _fetch_chunks(chunk_ids: list[UUID]) -> list[Chunk]:
     return rows
 
 
-async def _call_claude(user_message: str) -> str:
+async def _call_claude(
+    user_message: str,
+    *,
+    system_prompt: Optional[str] = None,
+) -> str:
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set")
@@ -282,7 +286,7 @@ async def _call_claude(user_message: str) -> str:
     response = await client.messages.create(
         model=ANTHROPIC_MODEL,
         max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT,
+        system=system_prompt or SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_message}],
     )
     parts: list[str] = []
@@ -300,6 +304,43 @@ def _is_stale_cached_answer(answer: str) -> bool:
         or "please share" in lowered
         or "based on the filings available in our database, i cannot find" in lowered
     )
+
+
+async def retrieve_relevant_chunks(
+    question_vector: list[float],
+    ticker: str,
+    filing_type: Optional[str] = None,
+    filing_id: Optional[str] = None,
+    source_types: Optional[Sequence[str]] = None,
+) -> tuple[list[Chunk], int]:
+    """DB-scoped Pinecone retrieval → chunk rows from Postgres."""
+    resolved_sources = _normalize_source_types(source_types)
+    if filing_id:
+        resolved_sources = ["filing"]
+
+    matches: list[Any] = await _query_pinecone_db_scoped(
+        question_vector,
+        ticker,
+        resolved_sources,
+        filing_id=filing_id,
+    )
+
+    if not matches and not filing_id:
+        logger.warning(
+            "DB-scoped search empty for %s — falling back to global Pinecone query",
+            ticker.upper(),
+        )
+        matches = await _query_pinecone_global(
+            question_vector,
+            ticker,
+            filing_type,
+            resolved_sources,
+            filing_id=filing_id,
+        )
+
+    chunk_ids = _matches_to_chunk_ids(matches)
+    chunks = await _fetch_chunks(chunk_ids)
+    return chunks, len(matches)
 
 
 async def run_rag_query(
@@ -335,39 +376,25 @@ async def run_rag_query(
         except Exception:
             logger.exception("RAG cache read failed for %s — continuing without cache", ticker_upper)
 
-    matches: list[Any] = await _query_pinecone_db_scoped(
+    chunks, match_count = await retrieve_relevant_chunks(
         question_vector,
-        ticker,
-        resolved_sources,
+        ticker_upper,
+        filing_type=filing_type,
         filing_id=filing_id,
+        source_types=resolved_sources,
     )
-
-    if not matches and not filing_id:
-        logger.warning(
-            "DB-scoped search empty for %s — falling back to global Pinecone query",
-            ticker_upper,
-        )
-        matches = await _query_pinecone_global(
-            question_vector,
-            ticker,
-            filing_type,
-            resolved_sources,
-            filing_id=filing_id,
-        )
-
-    chunk_ids = _matches_to_chunk_ids(matches)
-    chunks = await _fetch_chunks(chunk_ids)
+    matches_count = match_count
 
     if not chunks:
         logger.warning(
             "RAG retrieval found %s Pinecone matches but 0 DB chunks for %s",
-            len(matches),
+            matches_count,
             ticker_upper,
         )
         return {
             "answer": _EMPTY_ANSWER,
             "receipts": [],
-            "chunks_retrieved": len(matches),
+            "chunks_retrieved": matches_count,
             "chunks_cited": 0,
             "ticker": ticker,
             "question": question,
@@ -384,7 +411,7 @@ async def run_rag_query(
     result: dict[str, Any] = {
         "answer": answer,
         "receipts": receipts,
-        "chunks_retrieved": len(matches),
+        "chunks_retrieved": matches_count,
         "chunks_cited": len(cited_ids),
         "ticker": ticker,
         "question": question,

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Keyboard,
@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Bot, ArrowUp, FileText } from 'lucide-react-native';
+import { Bot, ArrowUp, FileText, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
@@ -28,6 +28,7 @@ import type {
   AlertsStackParamList,
   ChatStackParamList,
   HomeStackParamList,
+  RootStackParamList,
   SearchStackParamList,
 } from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
@@ -36,7 +37,8 @@ type Props =
   | NativeStackScreenProps<HomeStackParamList, 'Chat'>
   | NativeStackScreenProps<AlertsStackParamList, 'Chat'>
   | NativeStackScreenProps<SearchStackParamList, 'Chat'>
-  | NativeStackScreenProps<ChatStackParamList, 'Chat'>;
+  | NativeStackScreenProps<ChatStackParamList, 'Chat'>
+  | NativeStackScreenProps<RootStackParamList, 'ContextChat'>;
 
 interface Message {
   id: string;
@@ -45,8 +47,17 @@ interface Message {
   receipts?: Receipt[];
 }
 
-export function ChatScreen({ route }: Props) {
-  const { ticker, initialQuestion, autoFocus, filingId, filingLabel } = route.params;
+export function ChatScreen({ route, navigation }: Props) {
+  const {
+    ticker,
+    initialQuestion,
+    autoFocus,
+    filingId,
+    filingLabel,
+    contextType,
+    contextData,
+    presentationModal,
+  } = route.params;
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
@@ -61,6 +72,19 @@ export function ChatScreen({ route }: Props) {
       listRef.current?.scrollToEnd({ animated: true });
     });
   };
+
+  useLayoutEffect(() => {
+    if (presentationModal) {
+      navigation.setOptions({
+        headerLeft: () => (
+          <PressableScale onPress={() => navigation.goBack()} style={styles.modalClose}>
+            <X size={22} color={colors.accentGreen} />
+            <Text style={styles.modalCloseText}>Close</Text>
+          </PressableScale>
+        ),
+      });
+    }
+  }, [navigation, presentationModal]);
 
   useEffect(() => {
     if (autoFocus) {
@@ -80,11 +104,24 @@ export function ChatScreen({ route }: Props) {
     Keyboard.dismiss();
     void hapticMedium();
     setInput('');
+
+    const conversationHistory = messages.map((m) => ({
+      role: m.role,
+      content: m.text,
+    }));
+
     const userMsg: Message = { id: Date.now().toString(), role: 'user', text: q };
     setMessages((m) => [...m, userMsg]);
     setLoading(true);
     try {
-      const res = await chat.query(q, ticker, null, filingId ?? null);
+      const res = await chat.query({
+        question: q,
+        ticker,
+        contextType: contextType ?? 'general',
+        contextData: contextData ?? null,
+        conversationHistory,
+        filingId: filingId ?? null,
+      });
       setMessages((m) => [
         ...m,
         {
@@ -163,8 +200,8 @@ export function ChatScreen({ route }: Props) {
   return (
     <KeyboardAvoidingView
       style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
       <View style={styles.container}>
         {filingLabel ? (
@@ -177,17 +214,14 @@ export function ChatScreen({ route }: Props) {
         ) : null}
         <FlatList
           ref={listRef}
+          style={styles.list}
           data={messages}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onContentSizeChange={scrollToBottom}
           onLayout={scrollToBottom}
-          contentContainerStyle={{
-            padding: spacing.md,
-            paddingBottom: spacing.base,
-            flexGrow: 1,
-          }}
+          contentContainerStyle={styles.listContent}
           renderItem={({ item }) => (
             <Animated.View entering={FadeInUp.duration(280).springify()}>
               {item.role === 'user' ? (
@@ -270,6 +304,22 @@ export function ChatScreen({ route }: Props) {
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1 },
+  list: { flex: 1 },
+  listContent: {
+    padding: spacing.md,
+    paddingBottom: spacing.base,
+    flexGrow: 1,
+  },
+  modalClose: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingRight: spacing.sm,
+  },
+  modalCloseText: {
+    fontSize: 17,
+    color: colors.accentGreen,
+  },
   contextBanner: {
     flexDirection: 'row',
     alignItems: 'center',

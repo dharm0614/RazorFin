@@ -307,6 +307,18 @@ function AuthenticatedNavigator() {
             headerTitleStyle: { fontWeight: '600', color: colors.textPrimary },
           }}
         />
+        <RootStack.Screen
+          name="ContextChat"
+          component={ChatScreen}
+          options={{
+            presentation: 'modal',
+            headerShown: true,
+            title: 'Ask AI',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.accentGreen,
+            headerTitleStyle: { fontWeight: '600', color: colors.textPrimary },
+          }}
+        />
       </RootStack.Navigator>
     </TrialProvider>
   );

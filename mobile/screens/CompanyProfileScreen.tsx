@@ -508,6 +508,10 @@ export function CompanyProfileScreen({
               navigation.navigate('Chat', {
                 ticker,
                 autoFocus: true,
+                contextType: 'company_profile',
+                contextData: profile
+                  ? (JSON.parse(JSON.stringify(profile)) as Record<string, unknown>)
+                  : null,
               })
             )
           ) {

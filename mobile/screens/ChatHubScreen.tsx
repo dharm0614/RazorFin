@@ -52,7 +52,11 @@ export function ChatHubScreen({ navigation }: Props) {
   const displayHoldings = holdings.length > 0 ? holdings : isDemoMode ? DEMO_HOLDINGS : [];
 
   const openChat = (ticker: string) => {
-    navigation.navigate('Chat', { ticker, autoFocus: true });
+    navigation.navigate('Chat', {
+      ticker,
+      autoFocus: true,
+      contextType: 'general',
+    });
   };
 
   return (

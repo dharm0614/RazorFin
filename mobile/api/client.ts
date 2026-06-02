@@ -179,20 +179,28 @@ export const alerts = {
   },
 };
 
+export type ChatQueryPayload = {
+  question: string;
+  ticker: string;
+  contextType?: string | null;
+  contextData?: Record<string, unknown> | null;
+  conversationHistory?: { role: string; content: string }[];
+  filingType?: string | null;
+  filingId?: string | null;
+};
+
 export const chat = {
-  async query(
-    question: string,
-    ticker: string,
-    filingType?: string | null,
-    filingId?: string | null
-  ): Promise<ChatQueryResponse> {
+  async query(payload: ChatQueryPayload): Promise<ChatQueryResponse> {
     const { data } = await api.post<ChatQueryResponse>(
       '/chat/query',
       {
-        question,
-        ticker,
-        filing_type: filingType ?? null,
-        filing_id: filingId ?? null,
+        question: payload.question,
+        ticker: payload.ticker,
+        context_type: payload.contextType ?? null,
+        context_data: payload.contextData ?? null,
+        conversation_history: payload.conversationHistory ?? null,
+        filing_type: payload.filingType ?? null,
+        filing_id: payload.filingId ?? null,
       },
       { timeout: 90000 }
     );

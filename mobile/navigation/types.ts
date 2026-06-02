@@ -1,5 +1,7 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
+import type { ChatScreenParams } from './chatParams';
+
 export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
@@ -11,7 +13,7 @@ export type HomeStackParamList = {
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
+  Chat: ChatScreenParams;
   EarningsBrief: { ticker: string };
   TranscriptDetail: { ticker: string; transcriptId: string };
 };
@@ -21,7 +23,7 @@ export type AlertsStackParamList = {
   AlertDetail: { alertId: string; ticker?: string };
   CompanyProfile: { ticker: string };
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
+  Chat: ChatScreenParams;
 };
 
 export type SearchStackParamList = {
@@ -29,12 +31,12 @@ export type SearchStackParamList = {
   CompanyProfile: { ticker: string };
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
+  Chat: ChatScreenParams;
 };
 
 export type ChatStackParamList = {
   ChatHub: undefined;
-  Chat: { ticker: string; initialQuestion?: string; autoFocus?: boolean; filingId?: string; filingLabel?: string };
+  Chat: ChatScreenParams;
 };
 
 export type MainTabParamList = {
@@ -61,4 +63,5 @@ export type RootStackParamList = {
   Archive: undefined;
   EarningsCalendar: undefined;
   EarningsBrief: { ticker: string };
+  ContextChat: ChatScreenParams;
 };
