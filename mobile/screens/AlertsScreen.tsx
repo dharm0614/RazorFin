@@ -212,7 +212,10 @@ export function AlertsScreen({ navigation, route }: Props) {
       onPress={() => {
         if (
           !requireTrial(() =>
-            navigation.navigate('CompanyProfile', { ticker: item.ticker })
+            navigation.navigate('CompanyProfile', {
+              ticker: item.ticker,
+              fromScreen: 'alerts',
+            })
           )
         ) {
           return;

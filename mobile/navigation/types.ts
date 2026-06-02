@@ -2,6 +2,14 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 
 import type { ChatScreenParams } from './chatParams';
 
+/** Where the user opened company profile from (for header back label). */
+export type CompanyProfileFromScreen = 'home' | 'alerts' | 'search' | 'chat';
+
+export type CompanyProfileParams = {
+  ticker: string;
+  fromScreen?: CompanyProfileFromScreen;
+};
+
 export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
@@ -10,7 +18,7 @@ export type AuthStackParamList = {
 
 export type HomeStackParamList = {
   Home: undefined;
-  CompanyProfile: { ticker: string };
+  CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
@@ -21,14 +29,14 @@ export type HomeStackParamList = {
 export type AlertsStackParamList = {
   AlertsMain: { materialOnly?: boolean } | undefined;
   AlertDetail: { alertId: string; ticker?: string };
-  CompanyProfile: { ticker: string };
+  CompanyProfile: CompanyProfileParams;
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
 };
 
 export type SearchStackParamList = {
   SearchMain: undefined;
-  CompanyProfile: { ticker: string };
+  CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;

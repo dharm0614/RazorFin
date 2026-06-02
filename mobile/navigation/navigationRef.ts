@@ -30,7 +30,7 @@ export function navigateToCompanyProfile(ticker: string): void {
     screen: 'Home',
     params: {
       screen: 'CompanyProfile',
-      params: { ticker },
+      params: { ticker, fromScreen: 'home' as const },
     },
   });
 }

@@ -328,7 +328,10 @@ export function HomeScreen({ navigation }: Props) {
                       change_summary: item.change_summary,
                     }}
                     onPress={() =>
-                      navigation.navigate('CompanyProfile', { ticker: item.ticker })
+                      navigation.navigate('CompanyProfile', {
+                        ticker: item.ticker,
+                        fromScreen: 'home',
+                      })
                     }
                     onPressChanges={
                       item.material_changes_detected && item.latest_filing_alert_id
@@ -371,7 +374,10 @@ export function HomeScreen({ navigation }: Props) {
               stock={prices[item.ticker.toUpperCase()]}
               priceLoading={pricesLoading && !prices[item.ticker.toUpperCase()]}
               onPress={() =>
-                navigation.navigate('CompanyProfile', { ticker: item.ticker })
+                navigation.navigate('CompanyProfile', {
+                  ticker: item.ticker,
+                  fromScreen: 'home',
+                })
               }
               onPressChanges={
                 item.material_changes_detected && item.latest_filing_alert_id

@@ -9,7 +9,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { companies, watchlist as watchlistApi } from '../api/client';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
@@ -20,22 +22,28 @@ import { Timeline } from '../components/ui/Timeline';
 import { AnimatedNumber } from '../components/ui/AnimatedNumber';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import { useTrial } from '../context/TrialContext';
+import type {
+  AlertsStackParamList,
+  CompanyProfileFromScreen,
+  HomeStackParamList,
+  SearchStackParamList,
+} from '../navigation/types';
 import { formatFilingSubtext } from '../utils/filingActivity';
 
-type ProfileParams = { ticker: string };
+const BACK_LABELS: Record<CompanyProfileFromScreen, string> = {
+  home: 'Home',
+  alerts: 'Alerts',
+  search: 'Search',
+  chat: 'Chat',
+};
 
-export function CompanyProfileScreen({
-  route,
-  navigation,
-}: {
-  route: { params: ProfileParams };
-  navigation: {
-    navigate: (screen: string, params?: object) => void;
-    goBack: () => void;
-    setOptions: (options: object) => void;
-  };
-}) {
-  const { ticker } = route.params;
+type Props =
+  | NativeStackScreenProps<HomeStackParamList, 'CompanyProfile'>
+  | NativeStackScreenProps<AlertsStackParamList, 'CompanyProfile'>
+  | NativeStackScreenProps<SearchStackParamList, 'CompanyProfile'>;
+
+export function CompanyProfileScreen({ route, navigation }: Props) {
+  const { ticker, fromScreen } = route.params;
   const { requireTrial } = useTrial();
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,35 +69,44 @@ export function CompanyProfileScreen({
   }, [ticker]);
 
   useLayoutEffect(() => {
+    const backLabel = fromScreen ? BACK_LABELS[fromScreen] : 'Back';
     navigation.setOptions({
+      headerBackTitleVisible: false,
+      headerBackTitle: backLabel,
       headerRight: () => (
-        <Pressable
-          onPress={async () => {
-            try {
-              if (onWatchlist) {
-                await watchlistApi.remove(ticker);
-                setOnWatchlist(false);
-                show(`${ticker.toUpperCase()} removed from watchlist`);
-              } else {
-                await watchlistApi.add(ticker);
-                setOnWatchlist(true);
-                show(`${ticker.toUpperCase()} added to watchlist`);
+        <View style={styles.headerRightWrap}>
+          <TouchableOpacity
+            onPress={async () => {
+              try {
+                if (onWatchlist) {
+                  await watchlistApi.remove(ticker);
+                  setOnWatchlist(false);
+                  show(`${ticker.toUpperCase()} removed from watchlist`);
+                } else {
+                  await watchlistApi.add(ticker);
+                  setOnWatchlist(true);
+                  show(`${ticker.toUpperCase()} added to watchlist`);
+                }
+              } catch {
+                Alert.alert('Error', 'Could not update watchlist');
               }
-            } catch {
-              Alert.alert('Error', 'Could not update watchlist');
-            }
-          }}
-          style={{ marginRight: 12 }}
-        >
-          <Bookmark
-            size={22}
-            color={onWatchlist ? colors.accentAmber : colors.textSecondary}
-            fill={onWatchlist ? colors.accentAmber : 'transparent'}
-          />
-        </Pressable>
+            }}
+            activeOpacity={0.75}
+            style={[
+              styles.bookmarkBtn,
+              onWatchlist && styles.bookmarkBtnActive,
+            ]}
+          >
+            <Ionicons
+              name={onWatchlist ? 'bookmark' : 'bookmark-outline'}
+              size={18}
+              color={onWatchlist ? colors.background : colors.textSecondary}
+            />
+          </TouchableOpacity>
+        </View>
       ),
     });
-  }, [navigation, onWatchlist, ticker, show]);
+  }, [navigation, onWatchlist, ticker, show, fromScreen]);
 
   const openAlert = (alertId: string) => {
     navigation.navigate('AlertDetail', { alertId, ticker });
@@ -608,6 +625,26 @@ function Card({
 }
 
 const styles = StyleSheet.create({
+  headerRightWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  bookmarkBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.inputBackground,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A3A',
+  },
+  bookmarkBtnActive: {
+    backgroundColor: colors.accentAmber,
+    borderColor: colors.accentAmber,
+  },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
   hero: { marginBottom: spacing.base },

@@ -137,7 +137,10 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
     if (navigationRef.isReady()) {
       navigationRef.navigate('Main', {
         screen: 'Home',
-        params: { screen: 'CompanyProfile', params: { ticker } },
+        params: {
+          screen: 'CompanyProfile',
+          params: { ticker, fromScreen: 'home' as const },
+        },
       });
     }
   }, [navigation, ticker]);

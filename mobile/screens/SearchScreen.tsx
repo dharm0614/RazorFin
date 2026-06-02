@@ -164,7 +164,12 @@ export function SearchScreen({ navigation }: Props) {
           )}
           <PressableScale
             style={styles.viewBtn}
-            onPress={() => navigation.navigate('CompanyProfile', { ticker: item.ticker })}
+            onPress={() =>
+              navigation.navigate('CompanyProfile', {
+                ticker: item.ticker,
+                fromScreen: 'search',
+              })
+            }
           >
             <Ionicons name="chevron-forward" size={20} color={COLORS.gray600} />
           </PressableScale>

@@ -67,6 +67,9 @@ const stackScreenOptions = {
   headerStyle: { backgroundColor: colors.background },
   headerTintColor: colors.accentGreen,
   headerTitleStyle: { fontWeight: '600' as const, color: colors.textPrimary },
+  /** iOS: chevron only — never show internal route names (e.g. AlertsMain). */
+  headerBackTitleVisible: false,
+  headerBackTitle: 'Back',
 };
 
 const homeStackScreenOptions = {
@@ -87,7 +90,7 @@ function HomeNavigator() {
       <HomeStack.Screen
         name="CompanyProfile"
         component={CompanyProfileScreen}
-        options={{ title: 'Company', headerBackTitle: 'Home' }}
+        options={{ title: 'Company', headerBackTitleVisible: false }}
       />
       <HomeStack.Screen
         name="AlertDetail"
@@ -121,9 +124,17 @@ function HomeNavigator() {
 function AlertsNavigator() {
   return (
     <AlertsStack.Navigator screenOptions={stackScreenOptions}>
-      <AlertsStack.Screen name="AlertsMain" component={AlertsScreen} options={{ headerShown: false }} />
+      <AlertsStack.Screen
+        name="AlertsMain"
+        component={AlertsScreen}
+        options={{ headerShown: false, title: 'Alerts' }}
+      />
       <AlertsStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ headerShown: false }} />
-      <AlertsStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
+      <AlertsStack.Screen
+        name="CompanyProfile"
+        component={CompanyProfileScreen}
+        options={{ title: 'Company', headerBackTitleVisible: false }}
+      />
       <AlertsStack.Screen name="FilingDetail" component={FilingDetailScreen} options={{ headerShown: false }} />
       <AlertsStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
     </AlertsStack.Navigator>
@@ -134,7 +145,11 @@ function SearchNavigator() {
   return (
     <SearchStack.Navigator screenOptions={stackScreenOptions}>
       <SearchStack.Screen name="SearchMain" component={SearchScreen} options={{ title: 'Search' }} />
-      <SearchStack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'Company' }} />
+      <SearchStack.Screen
+        name="CompanyProfile"
+        component={CompanyProfileScreen}
+        options={{ title: 'Company', headerBackTitleVisible: false }}
+      />
       <SearchStack.Screen
         name="AlertDetail"
         component={AlertDetailScreen}
