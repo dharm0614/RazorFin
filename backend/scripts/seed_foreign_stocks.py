@@ -28,8 +28,24 @@ from backend.workers.edgar.seed_fmp import (
     process_one_filing,
 )
 from backend.workers.fmp.client import FmpClient
-from backend.workers.polling.on_demand_fetch import _ensure_company
 from sqlalchemy import select
+
+
+async def _ensure_company(ticker: str) -> Company:
+    symbol = ticker.upper()
+    async with AsyncSessionLocal() as session:
+        company = await session.scalar(select(Company).where(Company.ticker == symbol))
+        if company is None:
+            company = Company(
+                ticker=symbol,
+                company_name=symbol,
+                build_status="building",
+                data_status="fetching",
+            )
+            session.add(company)
+            await session.commit()
+            await session.refresh(company)
+        return company
 
 logger = logging.getLogger(__name__)
 
