@@ -129,13 +129,20 @@ export const portfolio = {
     return data;
   },
 
+  async addHolding(ticker: string): Promise<AddCompanyResponse> {
+    const { data } = await api.post<AddCompanyResponse>('/portfolio/holdings', {
+      ticker,
+    });
+    return data;
+  },
+
   async companies(): Promise<MonitoredCompany[]> {
     const { data } = await api.get<MonitoredCompany[]>('/portfolio/companies');
     return data;
   },
 
   async removeCompany(ticker: string): Promise<void> {
-    await api.delete(`/portfolio/companies/${encodeURIComponent(ticker.trim().toUpperCase())}`);
+    await api.delete(`/portfolio/holdings/${encodeURIComponent(ticker.trim().toUpperCase())}`);
   },
 
   async pulse(): Promise<PortfolioPulse> {

@@ -180,6 +180,13 @@ class Company(Base):
     expected_earnings_date: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True)
     )
+    next_earnings_date: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True)
+    )
+    is_foreign_filer: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    data_fetch_started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True)
+    )
     build_status: Mapped[str] = mapped_column(String(50), default="ready", nullable=False)
     data_status: Mapped[str] = mapped_column(
         String(32), default="complete", nullable=False

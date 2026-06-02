@@ -1,20 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 
-import { companies } from '../api/client';
-import type { CompanySearchResult } from '../api/types';
+import { companies, portfolio } from '../api/client';
+import type { CompanySearchResult, Holding } from '../api/types';
 import { COLORS } from '../config';
+import { PressableScale } from '../components/ui/PressableScale';
+import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
+import { portfolioEvents } from '../utils/portfolioEvents';
 
 const SEARCH_BORDER = '#E5E7EB';
 const SEARCH_BG = '#F9FAFB';
@@ -25,9 +29,36 @@ const DEBOUNCE_MS = 300;
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
 
 export function SearchScreen({ navigation }: Props) {
+  const { requireTrial } = useTrial();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CompanySearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [portfolioTickers, setPortfolioTickers] = useState<Set<string>>(new Set());
+  const [addingTicker, setAddingTicker] = useState<string | null>(null);
+
+  const loadPortfolio = useCallback(async () => {
+    try {
+      const holdings = await portfolio.holdings();
+      setPortfolioTickers(new Set(holdings.map((h) => h.ticker.toUpperCase())));
+    } catch {
+      setPortfolioTickers(new Set());
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadPortfolio();
+    }, [loadPortfolio])
+  );
+
+  useEffect(() => {
+    const unsub = portfolioEvents.onAdded(() => {
+      void loadPortfolio();
+    });
+    return () => {
+      unsub();
+    };
+  }, [loadPortfolio]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -53,20 +84,94 @@ export function SearchScreen({ navigation }: Props) {
     return () => clearTimeout(timer);
   }, [query]);
 
-  const renderItem = ({ item }: { item: CompanySearchResult }) => (
-    <TouchableOpacity
-      style={styles.row}
-      onPress={() => navigation.navigate('CompanyProfile', { ticker: item.ticker })}
-    >
-      <View style={styles.rowText}>
-        <Text style={styles.ticker}>{item.ticker}</Text>
-        <Text style={styles.name} numberOfLines={2}>
-          {item.company_name ?? '—'}
-        </Text>
+  const addToPortfolio = (item: CompanySearchResult) => {
+    const ticker = item.ticker.toUpperCase();
+    if (portfolioTickers.has(ticker)) return;
+
+    if (
+      !requireTrial(() => {
+        void doAdd(ticker, item.company_name);
+      })
+    ) {
+      return;
+    }
+  };
+
+  const doAdd = async (ticker: string, companyName: string | null) => {
+    setAddingTicker(ticker);
+    const optimistic: Holding = {
+      ticker,
+      company_name: companyName,
+      quantity: 0,
+      market_value: 0,
+      last_updated: new Date().toISOString(),
+      last_filing_date: null,
+      last_filing_type: null,
+      material_changes_detected: false,
+      unread_changes: false,
+      latest_filing_alert_id: null,
+      latest_filing_id: null,
+      unread_alert_count: 0,
+      build_status: 'building',
+      data_status: 'fetching',
+    };
+    setPortfolioTickers((prev) => new Set([...prev, ticker]));
+    portfolioEvents.emitAdded(optimistic);
+
+    try {
+      await portfolio.addHolding(ticker);
+    } catch {
+      setPortfolioTickers((prev) => {
+        const next = new Set(prev);
+        next.delete(ticker);
+        return next;
+      });
+      Alert.alert('Error', `Could not add ${ticker} to your portfolio.`);
+    } finally {
+      setAddingTicker(null);
+    }
+  };
+
+  const renderItem = ({ item }: { item: CompanySearchResult }) => {
+    const inPortfolio = portfolioTickers.has(item.ticker.toUpperCase());
+    const isAdding = addingTicker === item.ticker.toUpperCase();
+
+    return (
+      <View style={styles.row}>
+        <View style={styles.rowText}>
+          <Text style={styles.ticker}>{item.ticker}</Text>
+          <Text style={styles.name} numberOfLines={2}>
+            {item.company_name ?? '—'}
+          </Text>
+        </View>
+        <View style={styles.actions}>
+          {inPortfolio ? (
+            <View style={styles.checkWrap}>
+              <Ionicons name="checkmark-circle" size={28} color={COLORS.green} />
+            </View>
+          ) : (
+            <PressableScale
+              style={styles.addBtn}
+              onPress={() => addToPortfolio(item)}
+              disabled={isAdding}
+            >
+              {isAdding ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <Ionicons name="add" size={22} color={COLORS.white} />
+              )}
+            </PressableScale>
+          )}
+          <PressableScale
+            style={styles.viewBtn}
+            onPress={() => navigation.navigate('CompanyProfile', { ticker: item.ticker })}
+          >
+            <Ionicons name="chevron-forward" size={20} color={COLORS.gray600} />
+          </PressableScale>
+        </View>
       </View>
-      <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
-    </TouchableOpacity>
-  );
+    );
+  };
 
   const trimmed = query.trim();
   const showEmpty = trimmed.length > 0 && !searching && results.length === 0;
@@ -118,9 +223,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     paddingHorizontal: 12,
   },
-  searchIcon: {
-    marginRight: 8,
-  },
+  searchIcon: { marginRight: 8 },
   search: {
     flex: 1,
     paddingVertical: 12,
@@ -138,7 +241,6 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: 24 },
   row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: COLORS.white,
     padding: 14,
@@ -148,5 +250,23 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0, marginRight: 8 },
   ticker: { fontSize: 17, fontWeight: '700', color: COLORS.text },
   name: { color: COLORS.gray600, marginTop: 4, fontSize: 14 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  addBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkWrap: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  viewBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.gray200,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   empty: { textAlign: 'center', color: COLORS.gray600, marginTop: 24, paddingHorizontal: 20 },
 });

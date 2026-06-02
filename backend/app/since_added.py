@@ -16,22 +16,24 @@ from backend.app.models import Alert, Filing, Holding, Portfolio
 async def get_holding_date_added(
     db: AsyncSession, user_id: UUID, ticker: str
 ) -> datetime:
-    """Return when the user added this ticker, or 90 days ago as fallback."""
+    """Return when the user added this ticker; fall back to last_updated."""
     fallback = datetime.now(timezone.utc) - timedelta(days=90)
     result = await db.execute(
-        select(Holding.date_added)
+        select(Holding.date_added, Holding.last_updated)
         .join(Portfolio, Holding.portfolio_id == Portfolio.id)
         .where(
             Portfolio.user_id == user_id,
             func.upper(Holding.ticker) == ticker.upper(),
         )
     )
-    row = result.scalar_one_or_none()
+    row = result.first()
     if row is None:
         return fallback
-    if row.tzinfo is None:
-        return row.replace(tzinfo=timezone.utc)
-    return row
+    date_added, last_updated = row
+    chosen = date_added or last_updated or fallback
+    if chosen.tzinfo is None:
+        return chosen.replace(tzinfo=timezone.utc)
+    return chosen
 
 
 async def since_added_alerts(

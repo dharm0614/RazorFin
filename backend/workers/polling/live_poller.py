@@ -76,7 +76,7 @@ FILING_FEED_INTERVAL_SEC: Final[int] = 60
 FORM4_FEED_INTERVAL_SEC: Final[int] = 300
 HEALTH_PORT: Final[int] = int(os.getenv("LIVE_POLLER_HEALTH_PORT", "8001"))
 
-FILING_FEED_TYPES: Final[tuple[str, ...]] = ("10-K", "10-Q", "8-K")
+FILING_FEED_TYPES: Final[tuple[str, ...]] = ("10-K", "10-Q", "8-K", "20-F", "6-K")
 DB_MAX_RETRIES: Final[int] = 5
 DB_BACKOFF_BASE_SEC: Final[float] = 1.0
 

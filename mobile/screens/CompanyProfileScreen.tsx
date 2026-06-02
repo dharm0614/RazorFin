@@ -80,7 +80,8 @@ export function CompanyProfileScreen({
 
   const earningsSoon =
     profile.upcoming_earnings &&
-    new Date(profile.upcoming_earnings).getTime() - Date.now() < 14 * 86400000;
+    profile.earnings_days_until != null &&
+    profile.earnings_days_until <= 30;
 
   const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
 
@@ -88,7 +89,49 @@ export function CompanyProfileScreen({
     <ScrollView style={styles.container}>
       <Text style={styles.ticker}>{profile.ticker}</Text>
       <Text style={styles.name}>{profile.company_name}</Text>
-      <Text style={styles.exchange}>CIK {profile.cik_number ?? '—'}</Text>
+
+      {profile.is_foreign_filer ? (
+        <View style={styles.foreignBanner}>
+          <Ionicons name="information-circle-outline" size={18} color={COLORS.primary} />
+          <Text style={styles.foreignBannerText}>
+            This company files with the SEC as a foreign private issuer using Form 20-F and 6-K.
+          </Text>
+        </View>
+      ) : null}
+
+      {profile.since_you_added ? (
+        <View style={styles.activityCard}>
+          <Text style={styles.activityTitle}>Since You Added This</Text>
+          {profile.since_you_added.empty_message ? (
+            <Text style={styles.muted}>{profile.since_you_added.empty_message}</Text>
+          ) : (
+            profile.since_you_added.items.map((item) => (
+              <PressableScale
+                key={item.alert_id}
+                style={styles.historyRow}
+                onPress={() => openAlert(item.alert_id)}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.historyType}>
+                    {item.filing_type ?? 'Filing'} ·{' '}
+                    {item.filed_at
+                      ? new Date(item.filed_at).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : '—'}
+                  </Text>
+                  <Text style={styles.historyDate} numberOfLines={2}>
+                    {item.summary ?? 'Material change detected'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
+              </PressableScale>
+            ))
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.activityCard}>
         <Text style={styles.activityTitle}>Filing activity</Text>
@@ -167,40 +210,6 @@ export function CompanyProfileScreen({
             : 'No earnings date on file'}
         </Text>
       </Card>
-
-      {profile.since_you_added ? (
-        <View style={styles.activityCard}>
-          <Text style={styles.activityTitle}>Since You Added This</Text>
-          {profile.since_you_added.empty_message ? (
-            <Text style={styles.muted}>{profile.since_you_added.empty_message}</Text>
-          ) : (
-            profile.since_you_added.items.map((item) => (
-              <PressableScale
-                key={item.alert_id}
-                style={styles.historyRow}
-                onPress={() => openAlert(item.alert_id)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.historyType}>
-                    {item.filing_type ?? 'Filing'} ·{' '}
-                    {item.filed_at
-                      ? new Date(item.filed_at).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })
-                      : '—'}
-                  </Text>
-                  <Text style={styles.historyDate} numberOfLines={2}>
-                    {item.summary ?? 'Material change detected'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.gray600} />
-              </PressableScale>
-            ))
-          )}
-        </View>
-      ) : null}
 
       <Card
         title="Filing History"
@@ -373,7 +382,12 @@ export function CompanyProfileScreen({
           style={styles.briefBtn}
           onPress={() => navigation.navigate('EarningsBrief', { ticker })}
         >
-          <Text style={styles.briefBtnText}>Pre-Earnings Brief</Text>
+          <Text style={styles.briefBtnText}>
+            Pre-Earnings Brief
+            {profile.earnings_days_until != null
+              ? ` · Earnings in ${profile.earnings_days_until} day${profile.earnings_days_until === 1 ? '' : 's'}`
+              : ''}
+          </Text>
         </TouchableOpacity>
       )}
 
@@ -515,7 +529,16 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   ticker: { fontSize: 28, fontWeight: '800' },
   name: { fontSize: 16, color: COLORS.gray600 },
-  exchange: { fontSize: 13, color: COLORS.gray600, marginBottom: 16 },
+  foreignBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#eff6ff',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  foreignBannerText: { flex: 1, fontSize: 13, lineHeight: 18, color: COLORS.text },
   activityCard: {
     backgroundColor: COLORS.white,
     borderRadius: 12,

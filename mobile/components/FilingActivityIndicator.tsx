@@ -35,7 +35,13 @@ function ActivityDot({
   const dotColor = filingActivityDotColor(status);
   return (
     <View style={[styles.dotWrap, compact && styles.dotWrapCompact]}>
-      <View style={[styles.dot, { backgroundColor: dotColor }]} />
+      <View
+        style={[
+          styles.dot,
+          { backgroundColor: dotColor },
+          status === 'unavailable' && styles.dotUnavailable,
+        ]}
+      />
       {showUnreadBadge ? <View style={styles.unreadBadge} /> : null}
     </View>
   );
@@ -145,6 +151,11 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
+  },
+  dotUnavailable: {
+    opacity: 0.45,
+    borderWidth: 1,
+    borderColor: colors.textTertiary,
   },
   unreadBadge: {
     position: 'absolute',

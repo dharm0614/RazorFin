@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RefreshControl,
   SectionList,
@@ -23,6 +23,7 @@ import { useTrial } from '../context/TrialContext';
 import type { AlertsStackParamList } from '../navigation/types';
 import { formatFilingSubtext } from '../utils/filingActivity';
 import { timeAgo } from '../utils/format';
+import { portfolioEvents } from '../utils/portfolioEvents';
 
 type Props = NativeStackScreenProps<AlertsStackParamList, 'AlertsMain'>;
 
@@ -76,6 +77,26 @@ export function AlertsScreen({ navigation, route }: Props) {
       void load();
     }, [load])
   );
+
+  useEffect(() => {
+    const unsub = portfolioEvents.onRemoved((ticker) => {
+      setHoldings((prev) =>
+        prev.filter((h) => h.ticker.toUpperCase() !== ticker.toUpperCase())
+      );
+    });
+    const unsubAdd = portfolioEvents.onAdded((holding) => {
+      setHoldings((prev) => {
+        if (prev.some((h) => h.ticker.toUpperCase() === holding.ticker.toUpperCase())) {
+          return prev;
+        }
+        return [...prev, holding];
+      });
+    });
+    return () => {
+      unsub();
+      unsubAdd();
+    };
+  }, [load]);
 
   const activeAlerts = useMemo(
     () => alertItems.filter((a) => !a.is_read),

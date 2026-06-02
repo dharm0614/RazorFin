@@ -209,6 +209,8 @@ export interface CompanyProfile {
   insider_timeline?: InsiderActivityItem[];
   insider_summary_90d?: InsiderSummary90d;
   since_you_added?: SinceAddedSection;
+  is_foreign_filer?: boolean;
+  earnings_days_until?: number | null;
 }
 
 export interface RecentTranscript {

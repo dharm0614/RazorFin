@@ -138,6 +138,8 @@ class CompanyProfileResponse(BaseModel):
     insider_timeline: list[InsiderActivityItem]
     insider_summary_90d: InsiderSummary90d
     since_you_added: SinceAddedSection
+    is_foreign_filer: bool = False
+    earnings_days_until: Optional[int] = None
 
 
 class EarningsBriefSection(BaseModel):
@@ -222,7 +224,7 @@ def _brief_cache_key(ticker: str) -> str:
 
 async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, Any]:
     company = await db.scalar(select(Company).where(Company.ticker == ticker))
-    earnings_date = company.expected_earnings_date if company else None
+    earnings_date = (company.next_earnings_date or company.expected_earnings_date) if company else None
 
     transcripts_result = await db.execute(
         select(Transcript)
@@ -583,10 +585,26 @@ async def company_profile(
             if since_items
             else (
                 f"No material changes detected since you added {ticker} on {date_label}. "
-                "Everything looks routine."
+                "Everything looks routine so far."
             )
         ),
     )
+
+    foreign_check = await db.scalar(
+        select(func.count())
+        .select_from(Filing)
+        .where(
+            Filing.ticker == ticker,
+            Filing.filing_type.in_(("20-F", "6-K")),
+        )
+    )
+    is_foreign = bool(getattr(company, "is_foreign_filer", False)) or int(foreign_check or 0) > 0
+
+    earnings_dt = company.next_earnings_date or company.expected_earnings_date
+    earnings_days: Optional[int] = None
+    if earnings_dt:
+        ed = earnings_dt if earnings_dt.tzinfo else earnings_dt.replace(tzinfo=timezone.utc)
+        earnings_days = max(0, (ed - datetime.now(timezone.utc)).days)
 
     return CompanyProfileResponse(
         ticker=company.ticker,
@@ -602,7 +620,7 @@ async def company_profile(
         latest_filing_id=activity.latest_filing_id,
         recent_filing_activity=recent_filing_activity,
         recent_alerts=recent_alerts,
-        upcoming_earnings=company.expected_earnings_date,
+        upcoming_earnings=earnings_dt,
         filing_history=filing_history,
         recent_transcripts=recent_transcripts,
         insider_activity=insider_activity,
@@ -610,6 +628,8 @@ async def company_profile(
         insider_timeline=insider_timeline,
         insider_summary_90d=insider_summary_90d,
         since_you_added=since_you_added,
+        is_foreign_filer=is_foreign,
+        earnings_days_until=earnings_days,
     )
 
 
@@ -759,7 +779,7 @@ async def earnings_brief(
     if not company:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Company {ticker} not found")
 
-    earnings_date = company.expected_earnings_date
+    earnings_date = company.next_earnings_date or company.expected_earnings_date
     if earnings_date and earnings_date.tzinfo is None:
         earnings_date = earnings_date.replace(tzinfo=timezone.utc)
 

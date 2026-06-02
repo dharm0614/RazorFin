@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -39,6 +39,7 @@ import type { HomeStackParamList } from '../navigation/types';
 import { displayFirstName, timeOfDayGreeting } from '../utils/format';
 import { navigationRef } from '../navigation/navigationRef';
 import { hapticMedium } from '../utils/haptics';
+import { portfolioEvents } from '../utils/portfolioEvents';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Home'>;
 
@@ -85,6 +86,24 @@ export function HomeScreen({ navigation }: Props) {
       load();
     }, [load])
   );
+
+  useEffect(() => {
+    const unsubRemove = portfolioEvents.onRemoved(() => {
+      void load();
+    });
+    const unsubAdd = portfolioEvents.onAdded((holding) => {
+      setHoldings((prev) => {
+        if (prev.some((h) => h.ticker.toUpperCase() === holding.ticker.toUpperCase())) {
+          return prev;
+        }
+        return [...prev, holding];
+      });
+    });
+    return () => {
+      unsubRemove();
+      unsubAdd();
+    };
+  }, [load]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -143,12 +162,34 @@ export function HomeScreen({ navigation }: Props) {
   };
 
   const removeCompany = async (ticker: string) => {
+    const upper = ticker.toUpperCase();
+    const previous = holdings;
+    setHoldings((prev) => prev.filter((h) => h.ticker.toUpperCase() !== upper));
+    portfolioEvents.emitRemoved(upper);
+
     try {
-      await portfolio.removeCompany(ticker);
-      await load();
+      await portfolio.removeCompany(upper);
       await refreshPrices();
     } catch {
-      Alert.alert('Error', `Could not remove ${ticker} from your portfolio.`);
+      setHoldings(previous);
+      portfolioEvents.emitAdded(
+        previous.find((h) => h.ticker.toUpperCase() === upper) ?? {
+          ticker: upper,
+          company_name: upper,
+          quantity: 0,
+          market_value: 0,
+          last_updated: null,
+          last_filing_date: null,
+          last_filing_type: null,
+          material_changes_detected: false,
+          unread_changes: false,
+          latest_filing_alert_id: null,
+          latest_filing_id: null,
+          unread_alert_count: 0,
+          build_status: null,
+        }
+      );
+      Alert.alert('Error', `Could not remove ${upper} from your portfolio.`);
     }
   };
 

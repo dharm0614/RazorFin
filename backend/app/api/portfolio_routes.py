@@ -21,11 +21,18 @@ from backend.app.filing_activity import (
 )
 from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
 from backend.workers.polling.on_demand_fetch import (
+    apply_fetch_timeouts,
     count_filings_for_ticker,
     trigger_on_demand_fetch,
 )
 
 router = APIRouter(tags=["portfolio"])
+
+
+def _company_earnings_date(company: Company | None) -> datetime | None:
+    if not company:
+        return None
+    return company.next_earnings_date or company.expected_earnings_date
 
 
 class AddCompanyRequest(BaseModel):
@@ -145,6 +152,7 @@ async def get_portfolio_holdings(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[HoldingResponse]:
+    await apply_fetch_timeouts()
     portfolio = await db.scalar(select(Portfolio).where(Portfolio.user_id == user.id))
     if not portfolio:
         return []
@@ -231,7 +239,7 @@ async def portfolio_pulse(
             select(Company).where(Company.ticker.in_(tickers))
         )
         for company in companies_result.scalars().all():
-            ed = company.expected_earnings_date
+            ed = _company_earnings_date(company)
             if ed and ed.tzinfo is None:
                 ed = ed.replace(tzinfo=timezone.utc)
             if ed and now <= ed <= earnings_cutoff:
@@ -273,9 +281,11 @@ async def earnings_calendar(
 
     for holding in holdings:
         company = companies.get(holding.ticker.upper())
-        if not company or not company.expected_earnings_date:
+        if not company:
             continue
-        ed = company.expected_earnings_date
+        ed = _company_earnings_date(company)
+        if not ed:
+            continue
         if ed.tzinfo is None:
             ed = ed.replace(tzinfo=timezone.utc)
         if ed < now or ed > horizon:
@@ -287,7 +297,7 @@ async def earnings_calendar(
                 company_name=holding.company_name or company.company_name,
                 earnings_date=ed,
                 days_until=days_until,
-                brief_available=days_until <= 14,
+                brief_available=days_until <= 30,
             )
         )
 
@@ -300,6 +310,24 @@ async def add_company(
     body: AddCompanyRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+) -> AddCompanyResponse:
+    return await _add_company_impl(body.ticker, user, db)
+
+
+@router.post("/holdings", response_model=AddCompanyResponse)
+async def add_holding(
+    body: AddCompanyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AddCompanyResponse:
+    """Alias for POST /portfolio/companies/add."""
+    return await _add_company_impl(body.ticker, user, db)
+
+
+async def _add_company_impl(
+    ticker_raw: str,
+    user: User,
+    db: AsyncSession,
 ) -> AddCompanyResponse:
     ticker = body.ticker.strip().upper()
     company = await db.scalar(
@@ -378,6 +406,20 @@ async def remove_company_from_portfolio(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    await _remove_holding_impl(ticker, user, db)
+
+
+@router.delete("/holdings/{ticker}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_holding(
+    ticker: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Alias for DELETE /portfolio/companies/{ticker}."""
+    await _remove_holding_impl(ticker, user, db)
+
+
+async def _remove_holding_impl(ticker: str, user: User, db: AsyncSession) -> None:
     holding = await _find_user_holding(db, user.id, ticker)
     if holding is None:
         raise HTTPException(

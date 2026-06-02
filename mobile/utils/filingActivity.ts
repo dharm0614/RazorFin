@@ -1,9 +1,10 @@
-export type FilingActivityStatus = 'loading' | 'no_changes' | 'changes';
+export type FilingActivityStatus = 'loading' | 'no_changes' | 'changes' | 'unavailable';
 
 export const FILING_DOT_COLORS = {
   no_changes: '#22c55e',
   changes: '#eab308',
   loading: '#9ca3af',
+  unavailable: '#9ca3af',
 } as const;
 
 export const UNREAD_BADGE_COLOR = '#3b82f6';
@@ -14,6 +15,9 @@ export function filingActivityStatus(
   materialChangesDetected: boolean,
   dataStatus?: string | null
 ): FilingActivityStatus {
+  if (dataStatus === 'unavailable') {
+    return 'unavailable';
+  }
   if (
     dataStatus === 'fetching' ||
     dataStatus === 'pending' ||
@@ -34,6 +38,8 @@ export function filingActivityLabel(status: FilingActivityStatus): string {
       return 'No new changes detected';
     case 'changes':
       return 'Changes detected';
+    case 'unavailable':
+      return 'No SEC filings available';
     default:
       return 'Loading filing data';
   }

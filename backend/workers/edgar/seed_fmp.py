@@ -83,7 +83,7 @@ FILINGS_LOOKBACK_DAYS = 730
 FAST_EMBED_BATCH_SIZE = 32
 FAST_EMBED_BATCH_DELAY_SEC = 0.5
 SEC_FETCH_DELAY_SEC = 0.5
-SEED_FORMS = frozenset({"10-K", "10-Q", "8-K"})
+SEED_FORMS = frozenset({"10-K", "10-Q", "8-K", "20-F", "6-K"})
 
 
 @dataclass
@@ -261,6 +261,14 @@ async def process_one_filing(
         )
         if result.success:
             stats.filings_processed += 1
+            if filing.filing_type in ("20-F", "6-K"):
+                async with AsyncSessionLocal() as session:
+                    row = await session.scalar(
+                        select(Company).where(Company.ticker == ticker)
+                    )
+                    if row:
+                        row.is_foreign_filer = True
+                        await session.commit()
         else:
             logger.error(
                 "Pipeline failed %s %s: %s",

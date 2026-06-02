@@ -11,6 +11,7 @@ import asyncio
 import logging
 import time as time_module
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -41,6 +42,7 @@ from backend.workers.transcripts.seed_fmp_transcripts import (
 logger = logging.getLogger(__name__)
 
 MIN_FILINGS_THRESHOLD = 2
+FETCH_TIMEOUT_SEC = 300
 FAST_EMBED_BATCH_SIZE = 32
 FAST_EMBED_BATCH_DELAY_SEC = 0.5
 FETCH_CONCURRENCY = 2
@@ -85,6 +87,7 @@ async def _get_company_data_status(ticker: str) -> Optional[str]:
 
 async def _set_data_status(ticker: str, status: str) -> None:
     symbol = ticker.upper()
+    now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         company = await session.scalar(select(Company).where(Company.ticker == symbol))
         if company is None:
@@ -92,8 +95,33 @@ async def _set_data_status(ticker: str, status: str) -> None:
         company.data_status = status
         if status == "complete":
             company.build_status = "ready"
+            company.data_fetch_started_at = None
         elif status == "fetching":
             company.build_status = "building"
+            company.data_fetch_started_at = now
+        elif status == "unavailable":
+            company.build_status = "ready"
+            company.data_fetch_started_at = None
+        await session.commit()
+
+
+async def apply_fetch_timeouts() -> None:
+    """Mark stale fetching companies as unavailable after FETCH_TIMEOUT_SEC."""
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=FETCH_TIMEOUT_SEC)
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(Company).where(
+                Company.data_status.in_(("fetching", "pending")),
+                Company.data_fetch_started_at.is_not(None),
+                Company.data_fetch_started_at < cutoff,
+            )
+        )
+        for company in result.scalars().all():
+            count = await count_filings_for_ticker(company.ticker)
+            if count < MIN_FILINGS_THRESHOLD:
+                company.data_status = "unavailable"
+                company.build_status = "ready"
+                company.data_fetch_started_at = None
         await session.commit()
 
 
@@ -256,12 +284,21 @@ async def fetch_ticker_on_demand(ticker: str, user_id: UUID) -> OnDemandFetchRes
         result.transcripts_stored = await _fetch_transcripts_for_company(company)
         result.insider_stored = await _fetch_insider_for_company(company)
 
-        await _set_data_status(symbol, "complete")
+        final_count = await count_filings_for_ticker(symbol)
+        if final_count >= MIN_FILINGS_THRESHOLD:
+            await _set_data_status(symbol, "complete")
+        elif filings_processed == 0 and filings_found == 0:
+            await _set_data_status(symbol, "unavailable")
+        else:
+            await _set_data_status(symbol, "complete")
     except Exception as exc:
         result.error = str(exc)
         logger.exception("On-demand fetch failed for %s (user %s)", symbol, user_id)
         try:
-            await _set_data_status(symbol, "pending")
+            count = await count_filings_for_ticker(symbol)
+            await _set_data_status(
+                symbol, "complete" if count >= MIN_FILINGS_THRESHOLD else "unavailable"
+            )
         except Exception:
             pass
     finally:
@@ -327,6 +364,7 @@ async def trigger_on_demand_fetch(tickers: list[str], user_id: UUID) -> list[str
 
     Returns the list of tickers queued (empty if none needed).
     """
+    await apply_fetch_timeouts()
     needed = await _filter_tickers_needing_fetch(tickers)
     if not needed:
         return []
@@ -346,6 +384,7 @@ async def trigger_on_demand_fetch(tickers: list[str], user_id: UUID) -> list[str
                 session.add(company)
             else:
                 company.data_status = "pending"
+                company.data_fetch_started_at = datetime.now(timezone.utc)
             await session.commit()
 
     task = asyncio.create_task(_run_on_demand_batch(needed, user_id))

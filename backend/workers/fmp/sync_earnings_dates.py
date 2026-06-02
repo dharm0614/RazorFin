@@ -66,7 +66,10 @@ async def sync_fmp_earnings_dates() -> int:
             await session.execute(
                 update(Company)
                 .where(Company.id == company.id)
-                .values(expected_earnings_date=earnings_date)
+                .values(
+                    expected_earnings_date=earnings_date,
+                    next_earnings_date=earnings_date,
+                )
             )
             updated += 1
         await session.commit()
