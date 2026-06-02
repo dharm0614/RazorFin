@@ -33,9 +33,9 @@ export function OnboardingReceiptsPreviewScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { teaser } = useOnboardingFlow();
 
-  const goToCardEntry = () => {
+  const goToPlanSelection = () => {
     if (navigationRef.isReady()) {
-      navigationRef.navigate('CardEntry', { plan: 'gold', fromOnboarding: true });
+      navigationRef.navigate('PlanSelection', { fromOnboarding: true });
     }
   };
 
@@ -77,7 +77,7 @@ export function OnboardingReceiptsPreviewScreen({ navigation }: Props) {
             <View style={styles.blurFadeTop} />
             <View style={styles.blurBody} />
           </View>
-          <PressableScale style={styles.gatedTap} onPress={goToCardEntry}>
+          <PressableScale style={styles.gatedTap} onPress={goToPlanSelection}>
             <Ionicons name="lock-closed" size={14} color={colors.textSecondary} />
             <Text style={styles.gatedTapText}>Tap to unlock full filing</Text>
           </PressableScale>
@@ -94,7 +94,7 @@ export function OnboardingReceiptsPreviewScreen({ navigation }: Props) {
           ))}
         </View>
 
-        <PressableScale style={styles.trialBtn} onPress={goToCardEntry}>
+        <PressableScale style={styles.trialBtn} onPress={goToPlanSelection}>
           <Text style={styles.trialBtnText}>Start Free Trial</Text>
         </PressableScale>
         <Text style={styles.trialNote}>14-day free trial · Cancel anytime</Text>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Alert,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -9,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as InAppPurchases from 'expo-in-app-purchases';
 import * as Clipboard from 'expo-clipboard';
 
 import { subscriptions } from '../api/client';
@@ -17,6 +19,7 @@ import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { PressableScale } from '../components/ui/PressableScale';
 import { hapticMedium } from '../utils/haptics';
+import { initIAP, restorePurchases } from '../services/iap';
 
 function Group({ children }: { children: React.ReactNode }) {
   return <View style={styles.group}>{children}</View>;
@@ -70,6 +73,7 @@ export function SettingsScreen() {
   const [filingAlerts, setFilingAlerts] = useState(true);
   const [healthAlerts, setHealthAlerts] = useState(true);
   const [earningsAlerts, setEarningsAlerts] = useState(true);
+  const [restoring, setRestoring] = useState(false);
 
   const copyReferral = async () => {
     if (userProfile?.referral_code) {
@@ -87,6 +91,21 @@ export function SettingsScreen() {
   };
 
   const onCancelSub = () => {
+    if (Platform.OS === 'ios') {
+      Alert.alert(
+        'Cancel subscription',
+        'Manage or cancel your subscription in iPhone Settings → Apple ID → Subscriptions.',
+        [
+          { text: 'Not now', style: 'cancel' },
+          {
+            text: 'Open Settings',
+            onPress: () => Linking.openURL('https://apps.apple.com/account/subscriptions'),
+          },
+        ]
+      );
+      return;
+    }
+
     Alert.alert('Cancel subscription', 'Cancel at end of billing period?', [
       { text: 'No', style: 'cancel' },
       {
@@ -103,6 +122,45 @@ export function SettingsScreen() {
         },
       },
     ]);
+  };
+
+  const onRestorePurchases = async () => {
+    if (Platform.OS !== 'ios') {
+      Alert.alert('Restore', 'Restore purchases is available on iOS.');
+      return;
+    }
+
+    setRestoring(true);
+    try {
+      await initIAP();
+      const { responseCode, results } = await restorePurchases();
+      if (responseCode !== InAppPurchases.IAPResponseCode.OK || !results?.length) {
+        Alert.alert('Restore', 'No purchases to restore.');
+        return;
+      }
+
+      let restored = false;
+      for (const purchase of results) {
+        const receipt = purchase.transactionReceipt;
+        const productId = purchase.productId;
+        if (!receipt || !productId) {
+          continue;
+        }
+        await subscriptions.verifyAppleReceipt(receipt, productId);
+        restored = true;
+      }
+
+      if (restored) {
+        await refreshUser();
+        Alert.alert('Restore', 'Purchases restored.');
+      } else {
+        Alert.alert('Restore', 'No purchases to restore.');
+      }
+    } catch {
+      Alert.alert('Restore', 'Something went wrong. Please try again.');
+    } finally {
+      setRestoring(false);
+    }
   };
 
   const creditsMax = 100;
@@ -123,7 +181,11 @@ export function SettingsScreen() {
             {userProfile?.plan_type ?? '—'} ({userProfile?.subscription_status})
           </Text>
         </View>
-        <LinkRow label="Manage Subscription" onPress={() => {}} last />
+        <LinkRow
+          label={restoring ? 'Restoring…' : 'Restore Purchases'}
+          onPress={onRestorePurchases}
+        />
+        <LinkRow label="Manage Subscription" onPress={() => Linking.openURL('https://apps.apple.com/account/subscriptions')} last />
       </Group>
 
       {userProfile?.plan_type === 'gold' && (

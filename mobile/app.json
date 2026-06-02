@@ -40,7 +40,8 @@
           "icon": "./assets/icon.png",
           "color": "#0A3D2A"
         }
-      ]
+      ],
+      "expo-in-app-purchases"
     ],
     "extra": {
       "eas": {

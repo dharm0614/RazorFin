@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     stripe_platinum_price_id: str = Field(alias="STRIPE_PLATINUM_PRICE_ID")
     stripe_webhook_secret: str = Field(alias="STRIPE_WEBHOOK_SECRET")
 
+    # Apple In-App Purchase
+    apple_shared_secret: str | None = Field(default=None, alias="APPLE_SHARED_SECRET")
+
     # Plaid (optional until configured)
     plaid_client_id: str | None = Field(default=None, alias="PLAID_CLIENT_ID")
     plaid_secret_sandbox: str | None = Field(default=None, alias="PLAID_SECRET_SANDBOX")

@@ -116,6 +116,7 @@ class Subscription(Base):
     discount_percentage: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     promo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    apple_original_transaction_id: Mapped[Optional[str]] = mapped_column(String(255))
 
     user: Mapped["User"] = relationship(back_populates="subscriptions")
 

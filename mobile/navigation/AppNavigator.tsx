@@ -13,7 +13,8 @@ import { emitOnboardingCompleted, subscribeOnboardingCompleted } from '../utils/
 import { isAppleReviewerEmail } from '../utils/reviewer';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
 import { AlertsScreen } from '../screens/AlertsScreen';
-import { CardEntryScreen } from '../screens/CardEntryScreen';
+import { PlanSelectionScreen } from '../screens/PlanSelectionScreen';
+import { useIAPBootstrap } from '../hooks/useIAPBootstrap';
 import { ChatHubScreen } from '../screens/ChatHubScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CompanyProfileScreen } from '../screens/CompanyProfileScreen';
@@ -203,6 +204,7 @@ function MainTabsNavigator() {
 
 /** Verified users only — trial UI lives here, never on auth/landing screens. */
 function AuthenticatedNavigator() {
+  useIAPBootstrap();
   const { user, isLoading } = useAuth();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingChecked, setOnboardingChecked] = useState(false);
@@ -249,8 +251,8 @@ function AuthenticatedNavigator() {
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
           <RootStack.Screen name="Onboarding" component={OnboardingNavigator} />
           <RootStack.Screen
-            name="CardEntry"
-            component={CardEntryScreen}
+            name="PlanSelection"
+            component={PlanSelectionScreen}
             options={{ presentation: 'modal', headerShown: false }}
           />
         </RootStack.Navigator>
@@ -263,8 +265,8 @@ function AuthenticatedNavigator() {
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="Main" component={MainTabsNavigator} />
         <RootStack.Screen
-          name="CardEntry"
-          component={CardEntryScreen}
+          name="PlanSelection"
+          component={PlanSelectionScreen}
           options={{ presentation: 'modal', headerShown: false }}
         />
         <RootStack.Screen

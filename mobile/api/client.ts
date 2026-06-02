@@ -12,7 +12,6 @@ import type {
   ChatQueryResponse,
   CompanyProfile,
   CompanySearchResult,
-  CreateSubscriptionResponse,
   EarningsBrief,
   EarningsCalendarItem,
   FilingDetail,
@@ -280,16 +279,17 @@ export const subscriptions = {
     return data;
   },
 
-  async create(
-    planType: 'gold' | 'platinum',
-    stripePaymentMethodId?: string,
-    referralCode?: string
-  ): Promise<CreateSubscriptionResponse> {
-    const { data } = await api.post<CreateSubscriptionResponse>('/subscriptions/create', {
-      plan_type: planType,
-      stripe_payment_method_id: stripePaymentMethodId,
-      referral_code: referralCode,
-    });
+  async verifyAppleReceipt(
+    receiptData: string,
+    productId: string
+  ): Promise<{ success: boolean; plan: string }> {
+    const { data } = await api.post<{ success: boolean; plan: string }>(
+      '/subscriptions/verify-apple-receipt',
+      {
+        receipt_data: receiptData,
+        product_id: productId,
+      }
+    );
     return data;
   },
 

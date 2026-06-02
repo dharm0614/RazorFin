@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 from uuid import UUID
 
+import httpx
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -63,6 +65,16 @@ class SubscriptionStatusResponse(BaseModel):
 
 class ApplyReferralRequest(BaseModel):
     referral_code: str = Field(min_length=1, max_length=64)
+
+
+class VerifyAppleReceiptRequest(BaseModel):
+    receipt_data: str = Field(min_length=1)
+    product_id: str = Field(min_length=1)
+
+
+class VerifyAppleReceiptResponse(BaseModel):
+    success: bool
+    plan: str
 
 
 class CancelResponse(BaseModel):
@@ -363,6 +375,83 @@ async def create_subscription(
         status=stripe_sub_dict.get("status", "trialing"),
         client_secret=client_secret,
     )
+
+
+def _plan_from_product_id(product_id: str) -> str:
+    if "gold" in product_id.lower():
+        return "gold"
+    if "platinum" in product_id.lower():
+        return "platinum"
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown product_id")
+
+
+async def _verify_receipt_with_apple(receipt_data: str) -> dict[str, Any] | None:
+    shared_secret = get_settings().apple_shared_secret or os.getenv("APPLE_SHARED_SECRET")
+    if not shared_secret:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Apple shared secret not configured",
+        )
+
+    payload = {
+        "receipt-data": receipt_data,
+        "password": shared_secret,
+        "exclude-old-transactions": True,
+    }
+
+    for url in (
+        "https://buy.itunes.apple.com/verifyReceipt",
+        "https://sandbox.itunes.apple.com/verifyReceipt",
+    ):
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(url, json=payload)
+            data = response.json()
+            if data.get("status") == 0:
+                return data
+            if data.get("status") == 21007 and "sandbox" not in url:
+                continue
+    return None
+
+
+@router.post("/verify-apple-receipt", response_model=VerifyAppleReceiptResponse)
+async def verify_apple_receipt(
+    body: VerifyAppleReceiptRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> VerifyAppleReceiptResponse:
+    data = await _verify_receipt_with_apple(body.receipt_data)
+    if not data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid receipt")
+
+    plan = _plan_from_product_id(body.product_id)
+    latest_info = data.get("latest_receipt_info") or []
+    if isinstance(latest_info, dict):
+        latest_info = [latest_info]
+    receipt_entry = latest_info[0] if latest_info else {}
+    original_transaction_id = receipt_entry.get("original_transaction_id", "")
+
+    expires_ms = receipt_entry.get("expires_date_ms")
+    if expires_ms:
+        current_period_end = datetime.fromtimestamp(int(expires_ms) / 1000, tz=timezone.utc)
+    else:
+        current_period_end = datetime.now(timezone.utc) + timedelta(days=30)
+
+    is_trial = receipt_entry.get("is_trial_period") == "true"
+    now = datetime.now(timezone.utc)
+    trial_end = now + timedelta(days=TRIAL_DAYS) if is_trial else None
+    sub_status = "trialing" if is_trial else "active"
+
+    sub_row = await _get_or_create_subscription_row(db, current_user)
+    sub_row.plan_type = plan
+    sub_row.status = sub_status
+    sub_row.trial_end = trial_end
+    sub_row.current_period_end = current_period_end
+    sub_row.apple_original_transaction_id = original_transaction_id or None
+
+    await sync_user_subscription_status(db, current_user, sub_status)
+    await db.commit()
+
+    return VerifyAppleReceiptResponse(success=True, plan=plan)
 
 
 @router.get("/status", response_model=SubscriptionStatusResponse)

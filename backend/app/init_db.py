@@ -138,6 +138,7 @@ async def ensure_schema_updates() -> None:
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS is_foreign_filer BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS data_fetch_started_at TIMESTAMPTZ",
         "UPDATE holdings SET date_added = COALESCE(date_added, last_updated, NOW()) WHERE date_added IS NULL",
+        "ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS apple_original_transaction_id VARCHAR(255)",
     ]
     async with engine.begin() as conn:
         for stmt in statements:

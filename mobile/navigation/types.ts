@@ -56,7 +56,7 @@ export type RootStackParamList = {
   EmailVerification: undefined;
   Onboarding: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
-  CardEntry: { plan: 'gold' | 'platinum'; fromOnboarding?: boolean };
+  PlanSelection: { fromOnboarding?: boolean } | undefined;
   Settings: undefined;
   EarningsCalendar: undefined;
 };

@@ -26,13 +26,13 @@ export function OnboardingPortfolioRevealScreen({ navigation }: Props) {
   const hasYellow = Boolean(yellowHolding);
 
   const goToReceipts = () => navigation.navigate('OnboardingReceiptsPreview');
-  const goToCardEntry = () => {
+  const goToPlanSelection = () => {
     if (navigationRef.isReady()) {
-      navigationRef.navigate('CardEntry', { plan: 'gold', fromOnboarding: true });
+      navigationRef.navigate('PlanSelection', { fromOnboarding: true });
     }
   };
 
-  const onGatedPress = () => goToCardEntry();
+  const onGatedPress = () => goToPlanSelection();
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing.lg }]}>

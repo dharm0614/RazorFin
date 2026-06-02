@@ -96,7 +96,7 @@ export function TrialProvider({
   const onStartTrial = useCallback(() => {
     setSheetVisible(false);
     if (navigationRef.isReady()) {
-      navigationRef.navigate('CardEntry', { plan: selectedPlan });
+      navigationRef.navigate('PlanSelection');
     }
   }, [selectedPlan]);
 
