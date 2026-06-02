@@ -149,12 +149,13 @@ export interface SinceAddedItem {
   filing_type: string | null;
   filed_at: string | null;
   summary: string | null;
+  has_note?: boolean;
+  note_text?: string | null;
 }
 
 export interface SinceAddedSection {
   date_added: string;
   items: SinceAddedItem[];
-  empty_message: string | null;
 }
 
 export interface InsiderSummary90d {
@@ -208,9 +209,110 @@ export interface CompanyProfile {
   insider_sentiment: string | null;
   insider_timeline?: InsiderActivityItem[];
   insider_summary_90d?: InsiderSummary90d;
-  since_you_added?: SinceAddedSection;
+  since_you_added?: SinceAddedSection | null;
   is_foreign_filer?: boolean;
   earnings_days_until?: number | null;
+  is_on_watchlist?: boolean;
+  earnings_aftermath?: EarningsAftermathSection | null;
+  decision_support_cached_at?: string | null;
+}
+
+export interface DecisionSupportSignal {
+  signal: string;
+  source_filing_id: string;
+  filing_type: string;
+  date: string;
+}
+
+export interface DecisionSupportAnalysis {
+  going_well: DecisionSupportSignal[];
+  watch_for: DecisionSupportSignal[];
+  insider_activity: {
+    summary: string;
+    net_sentiment: string;
+    transactions: {
+      name: string;
+      role: string;
+      type: string;
+      shares: number;
+      value: number;
+      date: string;
+    }[];
+  };
+}
+
+export interface DecisionSupportResponse {
+  ticker: string;
+  analysis: DecisionSupportAnalysis;
+  generated_at: string;
+  cached: boolean;
+}
+
+export interface EarningsAftermathItem {
+  what_was_guided?: string;
+  what_happened?: string;
+  change?: string;
+  significance?: string;
+  section?: string;
+  source_filing_id: string;
+  verdict?: string;
+}
+
+export interface EarningsAftermathSection {
+  promises_vs_reality: EarningsAftermathItem[];
+  tone_changes: EarningsAftermathItem[];
+  filing_changes_after_call: EarningsAftermathItem[];
+  generated_at: string;
+  transcript_id: string;
+}
+
+export interface WatchlistItem {
+  ticker: string;
+  company_name: string | null;
+  added_at: string;
+  last_filing_date: string | null;
+  last_filing_type: string | null;
+  material_changes_detected: boolean;
+  unread_changes: boolean;
+  latest_filing_alert_id: string | null;
+  latest_filing_id: string | null;
+  change_summary?: string | null;
+  build_status: string | null;
+  data_status?: string | null;
+}
+
+export interface NoteRecord {
+  id: string;
+  alert_id: string | null;
+  filing_id: string | null;
+  ticker: string;
+  note_text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArchiveEvent {
+  alert_id: string | null;
+  filing_id: string | null;
+  filing_type: string | null;
+  filed_at: string | null;
+  summary: string | null;
+  note: NoteRecord | null;
+}
+
+export interface ArchiveCompany {
+  ticker: string;
+  company_name: string | null;
+  date_added: string;
+  events: ArchiveEvent[];
+}
+
+export interface ArchiveSummary {
+  companies_monitored: number;
+  monitoring_since: string;
+  notes_count: number;
+  archive_months: number;
+  companies: ArchiveCompany[];
 }
 
 export interface RecentTranscript {

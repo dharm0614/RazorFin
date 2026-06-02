@@ -15,8 +15,8 @@ import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { portfolio, alerts as alertsApi } from '../api/client';
-import type { Holding, PortfolioPulse } from '../api/types';
+import { portfolio, alerts as alertsApi, watchlist as watchlistApi } from '../api/client';
+import type { Holding, PortfolioPulse, WatchlistItem } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
 import { PortfolioPulseCard } from '../components/PortfolioPulseCard';
 import { PlaidConnectBanner } from '../components/PlaidConnectBanner';
@@ -50,6 +50,7 @@ export function HomeScreen({ navigation }: Props) {
   const { requireTrial } = useTrial();
   const { openPlaidLink, linking: plaidLinking } = usePlaidLink();
   const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
@@ -65,12 +66,14 @@ export function HomeScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [data, alertRes, pulseRes] = await Promise.all([
+      const [data, alertRes, pulseRes, watchlistRes] = await Promise.all([
         portfolio.holdings(),
         alertsApi.list(1, 20).catch(() => ({ items: [] })),
         portfolio.pulse().catch(() => null),
+        watchlistApi.list().catch(() => []),
       ]);
       setHoldings(data);
+      setWatchlistItems(watchlistRes);
       setPulse(pulseRes);
       setHasUnreadAlerts(alertRes.items.some((a) => !a.is_read));
     } catch {
@@ -295,7 +298,61 @@ export function HomeScreen({ navigation }: Props) {
           style={styles.scrollArea}
           data={displayHoldings}
           keyExtractor={(item) => item.ticker}
-          ListHeaderComponent={scrollListHeader}
+          ListHeaderComponent={
+            <>
+              {scrollListHeader}
+              {displayHoldings.length > 0 ? (
+                <Text style={styles.sectionLabel}>Portfolio</Text>
+              ) : null}
+            </>
+          }
+          ListFooterComponent={
+            watchlistItems.length > 0 ? (
+              <View>
+                <Text style={styles.sectionLabel}>Watchlist</Text>
+                {watchlistItems.map((item) => (
+                  <CompanyCard
+                    key={item.ticker}
+                    watchlistMode
+                    item={{
+                      ticker: item.ticker,
+                      company_name: item.company_name,
+                      last_filing_date: item.last_filing_date,
+                      last_filing_type: item.last_filing_type,
+                      material_changes_detected: item.material_changes_detected,
+                      unread_changes: item.unread_changes,
+                      latest_filing_alert_id: item.latest_filing_alert_id,
+                      latest_filing_id: item.latest_filing_id,
+                      build_status: item.build_status,
+                      data_status: item.data_status,
+                      change_summary: item.change_summary,
+                    }}
+                    onPress={() =>
+                      navigation.navigate('CompanyProfile', { ticker: item.ticker })
+                    }
+                    onPressChanges={
+                      item.material_changes_detected && item.latest_filing_alert_id
+                        ? () =>
+                            navigation.navigate('AlertDetail', {
+                              alertId: item.latest_filing_alert_id!,
+                              ticker: item.ticker,
+                            })
+                        : undefined
+                    }
+                    onPressFiling={
+                      item.latest_filing_id && item.last_filing_date
+                        ? () =>
+                            navigation.navigate('FilingDetail', {
+                              ticker: item.ticker,
+                              filingId: item.latest_filing_id!,
+                            })
+                        : undefined
+                    }
+                  />
+                ))}
+              </View>
+            ) : null
+          }
           renderItem={({ item }) => (
             <CompanyCard
               item={{
@@ -449,6 +506,16 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
+  },
+  sectionLabel: {
+    ...typography.micro,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textTertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+    marginBottom: spacing.sm,
+    marginTop: spacing.md,
   },
   greeting: {
     fontSize: 28,

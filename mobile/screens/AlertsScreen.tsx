@@ -11,8 +11,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { alerts, portfolio } from '../api/client';
-import type { AlertListItem, Holding } from '../api/types';
+import { alerts, portfolio, watchlist as watchlistApi } from '../api/client';
+import type { AlertListItem, Holding, WatchlistItem } from '../api/types';
 import { FilingActivityIndicator } from '../components/FilingActivityIndicator';
 import { ShieldCheckIllustration } from '../components/icons/ShieldCheckIllustration';
 import { AlertsSkeleton } from '../components/ui/AlertsSkeleton';
@@ -51,17 +51,20 @@ export function AlertsScreen({ navigation, route }: Props) {
   const { requireTrial } = useTrial();
   const [alertItems, setAlertItems] = useState<AlertListItem[]>([]);
   const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [alertRes, holdingsRes] = await Promise.all([
+      const [alertRes, holdingsRes, watchlistRes] = await Promise.all([
         alerts.list(1, 100, materialOnly),
         portfolio.holdings(),
+        watchlistApi.list().catch(() => []),
       ]);
       setAlertItems(alertRes.items);
       setHoldings(holdingsRes);
+      setWatchlistItems(watchlistRes);
     } catch {
       setAlertItems([]);
       setHoldings([]);
@@ -98,28 +101,77 @@ export function AlertsScreen({ navigation, route }: Props) {
     };
   }, [load]);
 
-  const activeAlerts = useMemo(
-    () => alertItems.filter((a) => !a.is_read),
-    [alertItems]
+  const portfolioTickers = useMemo(
+    () => new Set(holdings.map((h) => h.ticker.toUpperCase())),
+    [holdings]
+  );
+  const watchlistTickers = useMemo(
+    () => new Set(watchlistItems.map((w) => w.ticker.toUpperCase())),
+    [watchlistItems]
+  );
+
+  const portfolioAlerts = useMemo(
+    () => alertItems.filter((a) => a.ticker && portfolioTickers.has(a.ticker.toUpperCase())),
+    [alertItems, portfolioTickers]
+  );
+  const watchlistAlerts = useMemo(
+    () =>
+      alertItems.filter(
+        (a) =>
+          a.ticker &&
+          watchlistTickers.has(a.ticker.toUpperCase()) &&
+          !portfolioTickers.has(a.ticker.toUpperCase())
+      ),
+    [alertItems, watchlistTickers, portfolioTickers]
   );
 
   const sections = useMemo((): AlertSection[] => {
-    const active: SectionItem[] = activeAlerts.map((a) => ({ kind: 'alert', data: a }));
     const portfolioRows: SectionItem[] = holdings.map((h) => ({ kind: 'holding', data: h }));
+    const watchlistRows: SectionItem[] = watchlistItems.map((w) => ({
+      kind: 'holding',
+      data: {
+        ticker: w.ticker,
+        company_name: w.company_name,
+        quantity: null,
+        market_value: null,
+        last_updated: w.added_at,
+        last_filing_date: w.last_filing_date,
+        last_filing_type: w.last_filing_type,
+        material_changes_detected: w.material_changes_detected,
+        unread_changes: w.unread_changes,
+        latest_filing_alert_id: w.latest_filing_alert_id,
+        latest_filing_id: w.latest_filing_id,
+        unread_alert_count: 0,
+        build_status: w.build_status,
+        data_status: w.data_status,
+        change_summary: w.change_summary,
+      },
+    }));
 
-    return [
+    const out: AlertSection[] = [
       {
-        title: 'Active Alerts',
-        data: active,
-        emptyMessage: 'No unread filing changes right now.',
+        title: 'Portfolio Alerts',
+        data: portfolioAlerts.map((a) => ({ kind: 'alert', data: a })),
       },
       {
         title: 'All Portfolio Companies',
         data: portfolioRows,
-        emptyMessage: 'Add companies to your portfolio to monitor filing activity.',
       },
     ];
-  }, [activeAlerts, holdings]);
+    if (watchlistAlerts.length > 0) {
+      out.splice(1, 0, {
+        title: 'Watchlist Alerts',
+        data: watchlistAlerts.map((a) => ({ kind: 'alert', data: a })),
+      });
+    }
+    if (watchlistRows.length > 0) {
+      out.push({
+        title: 'Watchlist',
+        data: watchlistRows,
+      });
+    }
+    return out.filter((s) => s.data.length > 0);
+  }, [holdings, watchlistItems, portfolioAlerts, watchlistAlerts]);
 
   const renderAlert = (item: AlertListItem) => (
     <PressableScale
@@ -219,7 +271,7 @@ export function AlertsScreen({ navigation, route }: Props) {
     );
   }
 
-  if (holdings.length === 0 && activeAlerts.length === 0) {
+  if (holdings.length === 0 && watchlistItems.length === 0 && alertItems.length === 0) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <EmptyState
@@ -244,11 +296,7 @@ export function AlertsScreen({ navigation, route }: Props) {
         renderSectionHeader={({ section: { title } }) => (
           <Text style={styles.sectionHeader}>{title}</Text>
         )}
-        renderSectionFooter={({ section }) =>
-          section.data.length === 0 && section.emptyMessage ? (
-            <Text style={styles.sectionEmpty}>{section.emptyMessage}</Text>
-          ) : null
-        }
+        renderSectionFooter={() => null}
         stickySectionHeadersEnabled={false}
         refreshControl={
           <RefreshControl

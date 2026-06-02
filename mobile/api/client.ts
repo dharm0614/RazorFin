@@ -24,6 +24,11 @@ import type {
   RegisterPayload,
   VerificationStatusResponse,
   UserProfile,
+  DecisionSupportResponse,
+  ArchiveSummary,
+  NoteRecord,
+  WatchlistItem,
+  EarningsAftermathSection,
 } from './types';
 
 const TOKEN_KEY = 'razorfin_jwt';
@@ -218,10 +223,76 @@ export const companies = {
     return data;
   },
 
-  async filingDetail(ticker: string, filingId: string): Promise<FilingDetail> {
+  async filingDetail(
+    ticker: string,
+    filingId: string,
+    highlight?: string
+  ): Promise<FilingDetail> {
     const { data } = await api.get<FilingDetail>(
-      `/companies/${ticker}/filings/${filingId}`
+      `/companies/${ticker}/filings/${filingId}`,
+      { params: highlight ? { highlight } : undefined }
     );
+    return data;
+  },
+
+  async decisionSupport(ticker: string): Promise<DecisionSupportResponse> {
+    const { data } = await api.post<DecisionSupportResponse>(
+      `/companies/${ticker}/decision-support`,
+      {},
+      { timeout: 120000 }
+    );
+    return data;
+  },
+};
+
+export const watchlist = {
+  async list(): Promise<WatchlistItem[]> {
+    const { data } = await api.get<WatchlistItem[]>('/watchlist');
+    return data;
+  },
+
+  async status(ticker: string): Promise<{ ticker: string; on_watchlist: boolean }> {
+    const { data } = await api.get(`/watchlist/${ticker}/status`);
+    return data;
+  },
+
+  async add(ticker: string): Promise<{ ticker: string; on_watchlist: boolean }> {
+    const { data } = await api.post('/watchlist', { ticker });
+    return data;
+  },
+
+  async remove(ticker: string): Promise<{ ticker: string; on_watchlist: boolean }> {
+    const { data } = await api.delete(`/watchlist/${encodeURIComponent(ticker)}`);
+    return data;
+  },
+};
+
+export const notes = {
+  async getForTarget(params: {
+    alertId?: string;
+    filingId?: string;
+  }): Promise<NoteRecord | null> {
+    const { data } = await api.get<NoteRecord | null>('/notes/by-target', {
+      params: {
+        alert_id: params.alertId,
+        filing_id: params.filingId,
+      },
+    });
+    return data;
+  },
+
+  async save(payload: {
+    ticker: string;
+    note_text: string;
+    alert_id?: string;
+    filing_id?: string;
+  }): Promise<NoteRecord> {
+    const { data } = await api.post<NoteRecord>('/notes', payload);
+    return data;
+  },
+
+  async archive(): Promise<ArchiveSummary> {
+    const { data } = await api.get<ArchiveSummary>('/notes/archive');
     return data;
   },
 };

@@ -12,6 +12,7 @@ import { isOnboardingCompleted, setOnboardingCompleted } from '../utils/onboardi
 import { emitOnboardingCompleted, subscribeOnboardingCompleted } from '../utils/onboardingGate';
 import { isAppleReviewerEmail } from '../utils/reviewer';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
+import { ArchiveScreen } from '../screens/ArchiveScreen';
 import { AlertsScreen } from '../screens/AlertsScreen';
 import { PlanSelectionScreen } from '../screens/PlanSelectionScreen';
 import { useIAPBootstrap } from '../hooks/useIAPBootstrap';
@@ -277,6 +278,17 @@ function AuthenticatedNavigator() {
             headerShown: true,
             title: 'Settings',
             headerStyle: { backgroundColor: colors.settingsGroupedBg },
+          }}
+        />
+        <RootStack.Screen
+          name="Archive"
+          component={ArchiveScreen}
+          options={{
+            presentation: 'modal',
+            headerShown: true,
+            title: 'Archive',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.accentGreen,
           }}
         />
         <RootStack.Screen

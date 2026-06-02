@@ -22,15 +22,19 @@ from backend.app.filing_activity import latest_filing_activity, recent_filing_ac
 from backend.app.filing_diff import word_level_diff
 from backend.app.rag.receipts import build_receipts
 from backend.app.since_added import since_added_alerts
+from backend.app.decision_support import generate_decision_support, get_cached_analysis
 from backend.app.models import (
     Alert,
     Chunk,
     Company,
+    EarningsAftermath,
     EarningsBrief,
     Filing,
     InsiderTransaction,
+    Note,
     Transcript,
     User,
+    Watchlist,
 )
 from backend.app.redis_client import get_redis
 
@@ -108,12 +112,57 @@ class SinceAddedItem(BaseModel):
     filing_type: Optional[str]
     filed_at: Optional[datetime]
     summary: Optional[str]
+    has_note: bool = False
+    note_text: Optional[str] = None
 
 
 class SinceAddedSection(BaseModel):
     date_added: datetime
     items: list[SinceAddedItem]
-    empty_message: Optional[str] = None
+
+
+class DecisionSupportSignal(BaseModel):
+    signal: str
+    source_filing_id: str
+    filing_type: str
+    date: str
+
+
+class InsiderActivityAnalysis(BaseModel):
+    summary: str
+    net_sentiment: str
+    transactions: list[dict]
+
+
+class DecisionSupportAnalysis(BaseModel):
+    going_well: list[DecisionSupportSignal]
+    watch_for: list[DecisionSupportSignal]
+    insider_activity: InsiderActivityAnalysis
+
+
+class DecisionSupportResponse(BaseModel):
+    ticker: str
+    analysis: DecisionSupportAnalysis
+    generated_at: datetime
+    cached: bool
+
+
+class EarningsAftermathItem(BaseModel):
+    what_was_guided: Optional[str] = None
+    what_happened: Optional[str] = None
+    change: Optional[str] = None
+    significance: Optional[str] = None
+    section: Optional[str] = None
+    source_filing_id: str
+    verdict: Optional[str] = None
+
+
+class EarningsAftermathSection(BaseModel):
+    promises_vs_reality: list[EarningsAftermathItem]
+    tone_changes: list[EarningsAftermathItem]
+    filing_changes_after_call: list[EarningsAftermathItem]
+    generated_at: datetime
+    transcript_id: str
 
 
 class CompanyProfileResponse(BaseModel):
@@ -137,9 +186,12 @@ class CompanyProfileResponse(BaseModel):
     insider_sentiment: Optional[str]
     insider_timeline: list[InsiderActivityItem]
     insider_summary_90d: InsiderSummary90d
-    since_you_added: SinceAddedSection
+    since_you_added: Optional[SinceAddedSection] = None
     is_foreign_filer: bool = False
     earnings_days_until: Optional[int] = None
+    is_on_watchlist: bool = False
+    earnings_aftermath: Optional[EarningsAftermathSection] = None
+    decision_support_cached_at: Optional[datetime] = None
 
 
 class EarningsBriefSection(BaseModel):
@@ -457,7 +509,7 @@ async def company_profile(
 
     alerts_result = await db.execute(
         select(Alert)
-        .where(Alert.ticker == ticker)
+        .where(Alert.ticker == ticker, Alert.user_id == user.id)
         .order_by(desc(Alert.delivered_at).nulls_last())
         .limit(5)
     )
@@ -575,20 +627,70 @@ async def company_profile(
     insider_timeline = [_map_insider(row) for row in timeline_result.scalars().all()]
 
     date_added, since_rows = await since_added_alerts(db, user.id, ticker)
-    since_items = [SinceAddedItem(**row) for row in since_rows]
-    date_label = date_added.strftime("%b %d, %Y")
-    since_you_added = SinceAddedSection(
-        date_added=date_added,
-        items=since_items,
-        empty_message=(
-            None
-            if since_items
-            else (
-                f"No material changes detected since you added {ticker} on {date_label}. "
-                "Everything looks routine so far."
-            )
-        ),
+    note_rows = await db.execute(
+        select(Note).where(
+            Note.user_id == user.id,
+            func.upper(Note.ticker) == ticker,
+            Note.alert_id.isnot(None),
+        )
     )
+    notes_by_alert = {str(n.alert_id): n for n in note_rows.scalars().all()}
+    since_items: list[SinceAddedItem] = []
+    for row in since_rows:
+        note = notes_by_alert.get(row["alert_id"])
+        since_items.append(
+            SinceAddedItem(
+                **row,
+                has_note=note is not None,
+                note_text=note.note_text if note else None,
+            )
+        )
+    since_you_added = (
+        SinceAddedSection(date_added=date_added, items=since_items)
+        if since_items
+        else None
+    )
+
+    on_watchlist = await db.scalar(
+        select(Watchlist.id).where(
+            Watchlist.user_id == user.id,
+            func.upper(Watchlist.ticker) == ticker,
+        )
+    )
+
+    earnings_aftermath: Optional[EarningsAftermathSection] = None
+    latest_transcript = await db.scalar(
+        select(Transcript)
+        .where(Transcript.ticker == ticker, Transcript.processing_status == "complete")
+        .order_by(desc(Transcript.earnings_date).nulls_last())
+        .limit(1)
+    )
+    if latest_transcript:
+        aftermath_row = await db.scalar(
+            select(EarningsAftermath).where(
+                EarningsAftermath.transcript_id == latest_transcript.id
+            )
+        )
+        if aftermath_row and aftermath_row.analysis_json:
+            data = aftermath_row.analysis_json
+            earnings_aftermath = EarningsAftermathSection(
+                promises_vs_reality=[
+                    EarningsAftermathItem(**item)
+                    for item in data.get("promises_vs_reality", [])
+                ],
+                tone_changes=[
+                    EarningsAftermathItem(**item) for item in data.get("tone_changes", [])
+                ],
+                filing_changes_after_call=[
+                    EarningsAftermathItem(**item)
+                    for item in data.get("filing_changes_after_call", [])
+                ],
+                generated_at=aftermath_row.generated_at,
+                transcript_id=str(latest_transcript.id),
+            )
+
+    cached_support = await get_cached_analysis(db, user.id, ticker)
+    decision_support_cached_at = cached_support[1] if cached_support else None
 
     foreign_check = await db.scalar(
         select(func.count())
@@ -630,6 +732,42 @@ async def company_profile(
         since_you_added=since_you_added,
         is_foreign_filer=is_foreign,
         earnings_days_until=earnings_days,
+        is_on_watchlist=on_watchlist is not None,
+        earnings_aftermath=earnings_aftermath,
+        decision_support_cached_at=decision_support_cached_at,
+    )
+
+
+@router.post("/{ticker}/decision-support", response_model=DecisionSupportResponse)
+async def decision_support(
+    ticker: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DecisionSupportResponse:
+    ticker = ticker.upper()
+    company = await db.scalar(select(Company).where(Company.ticker == ticker))
+    if not company:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Company {ticker} not found")
+
+    try:
+        analysis_raw, generated_at, cached = await generate_decision_support(
+            db, user.id, ticker
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Decision support analysis failed") from exc
+
+    analysis = DecisionSupportAnalysis(
+        going_well=[DecisionSupportSignal(**s) for s in analysis_raw.get("going_well", [])],
+        watch_for=[DecisionSupportSignal(**s) for s in analysis_raw.get("watch_for", [])],
+        insider_activity=InsiderActivityAnalysis(**analysis_raw.get("insider_activity", {})),
+    )
+    return DecisionSupportResponse(
+        ticker=ticker,
+        analysis=analysis,
+        generated_at=generated_at,
+        cached=cached,
     )
 
 
@@ -637,6 +775,7 @@ async def company_profile(
 async def filing_detail(
     ticker: str,
     filing_id: str,
+    highlight: Optional[str] = Query(None, max_length=500),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FilingDetailResponse:
@@ -679,6 +818,12 @@ async def filing_detail(
         (c.raw_text or "").strip() for c in chunks if (c.raw_text or "").strip()
     )
     chunk_ids = [c.id for c in chunks[:8]]
+    if highlight:
+        needle = highlight.strip().lower()
+        for c in chunks:
+            if needle and needle[:40] in (c.raw_text or "").lower():
+                chunk_ids = [c.id]
+                break
     built = await build_receipts(chunk_ids, chunks, filing_text)
     receipts = [ReceiptItem(**r) for r in built]
 

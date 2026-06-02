@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { companies } from '../api/client';
 import type { FilingDetail, Receipt } from '../api/types';
+import { MyNotesSection } from '../components/MyNotesSection';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -40,25 +41,25 @@ function highlightRange(text: string, receipt: Receipt): { start: number; end: n
 export function FilingDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
-  const { ticker, filingId } = route.params;
+  const { ticker, filingId, highlight: highlightText } = route.params;
   const [filing, setFiling] = useState<FilingDetail | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
       try {
-        setFiling(await companies.filingDetail(ticker, filingId));
+        setFiling(await companies.filingDetail(ticker, filingId, highlightText));
       } catch {
         setFiling(null);
       } finally {
         setLoading(false);
       }
     })();
-  }, [ticker, filingId]);
+  }, [ticker, filingId, highlightText]);
 
   const filingText = filing?.filing_text ?? '';
   const activeReceipt = filing?.receipts[0];
-  const highlight = useMemo(() => {
+  const highlightRange_ = useMemo(() => {
     if (!activeReceipt || !filingText) return { start: 0, end: 0 };
     return highlightRange(filingText, activeReceipt);
   }, [activeReceipt, filingText]);
@@ -120,8 +121,8 @@ export function FilingDetailScreen({ route, navigation }: Props) {
           {filingText ? (
             <HighlightedText
               text={filingText}
-              highlightStart={highlight.start}
-              highlightEnd={highlight.end}
+              highlightStart={highlightRange_.start}
+              highlightEnd={highlightRange_.end}
               style={styles.receiptBody}
               dimSurrounding={false}
             />
@@ -156,6 +157,8 @@ export function FilingDetailScreen({ route, navigation }: Props) {
             <Text style={styles.primaryBtnText}>Ask AI About This</Text>
           </PressableScale>
         </View>
+
+        <MyNotesSection ticker={ticker} filingId={filingId} />
 
         <InvestmentDisclaimer style={styles.disclaimer} />
       </ScrollView>

@@ -10,13 +10,20 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.models import Alert, Filing, Holding, Portfolio
+from backend.app.models import Alert, Filing, Holding, Portfolio, Watchlist
 
 
 async def get_holding_date_added(
     db: AsyncSession, user_id: UUID, ticker: str
 ) -> datetime:
-    """Return when the user added this ticker; fall back to last_updated."""
+    """Return when the user added this ticker to portfolio; fall back to watchlist or 90d."""
+    return await get_monitoring_date_added(db, user_id, ticker)
+
+
+async def get_monitoring_date_added(
+    db: AsyncSession, user_id: UUID, ticker: str
+) -> datetime:
+    """Earliest portfolio or watchlist add date for this ticker."""
     fallback = datetime.now(timezone.utc) - timedelta(days=90)
     result = await db.execute(
         select(Holding.date_added, Holding.last_updated)
@@ -27,13 +34,24 @@ async def get_holding_date_added(
         )
     )
     row = result.first()
-    if row is None:
-        return fallback
-    date_added, last_updated = row
-    chosen = date_added or last_updated or fallback
-    if chosen.tzinfo is None:
-        return chosen.replace(tzinfo=timezone.utc)
-    return chosen
+    if row is not None:
+        date_added, last_updated = row
+        chosen = date_added or last_updated or fallback
+        if chosen.tzinfo is None:
+            return chosen.replace(tzinfo=timezone.utc)
+        return chosen
+
+    watchlist_row = await db.scalar(
+        select(Watchlist.added_at).where(
+            Watchlist.user_id == user_id,
+            func.upper(Watchlist.ticker) == ticker.upper(),
+        )
+    )
+    if watchlist_row:
+        if watchlist_row.tzinfo is None:
+            return watchlist_row.replace(tzinfo=timezone.utc)
+        return watchlist_row
+    return fallback
 
 
 async def since_added_alerts(

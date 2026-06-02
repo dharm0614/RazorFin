@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { PressableScale } from '../components/ui/PressableScale';
 import { hapticMedium } from '../utils/haptics';
 import { initIAP, restorePurchases } from '../services/iap';
+import { navigationRef } from '../navigation/navigationRef';
 
 function Group({ children }: { children: React.ReactNode }) {
   return <View style={styles.group}>{children}</View>;
@@ -227,6 +228,15 @@ export function SettingsScreen() {
           label="Earnings brief notifications"
           value={earningsAlerts}
           onChange={setEarningsAlerts}
+          last
+        />
+      </Group>
+
+      <Text style={styles.sectionHeader}>Archive</Text>
+      <Group>
+        <LinkRow
+          label="Personal Archive"
+          onPress={() => navigationRef.navigate('Archive')}
           last
         />
       </Group>

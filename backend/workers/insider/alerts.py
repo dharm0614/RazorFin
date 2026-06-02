@@ -10,12 +10,12 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from backend.app.bigquery_client import log_alert_interaction
 from backend.app.database import AsyncSessionLocal
-from backend.app.models import Alert, Holding, InsiderTransaction, Portfolio
+from backend.app.models import Alert, Holding, InsiderTransaction, Portfolio, Watchlist
 from backend.services.push_notifications import send_push_notification
 from backend.app.models import Chunk
 from backend.app.pinecone_client import ensure_embedding_index, get_index
@@ -99,13 +99,21 @@ async def _index_insider_for_rag(
 
 async def _subscriber_user_ids(ticker: str) -> list[UUID]:
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
+        portfolio_result = await session.execute(
             select(Portfolio.user_id)
             .join(Holding, Holding.portfolio_id == Portfolio.id)
-            .where(Holding.ticker == ticker.upper())
+            .where(func.upper(Holding.ticker) == ticker.upper())
             .distinct()
         )
-        return [row[0] for row in result.all()]
+        watchlist_result = await session.execute(
+            select(Watchlist.user_id)
+            .where(func.upper(Watchlist.ticker) == ticker.upper())
+            .distinct()
+        )
+        ids = {row[0] for row in portfolio_result.all()} | {
+            row[0] for row in watchlist_result.all()
+        }
+        return list(ids)
 
 
 def _push_body(tx: Form4Transaction) -> str:

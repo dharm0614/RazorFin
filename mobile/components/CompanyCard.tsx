@@ -32,6 +32,7 @@ interface Props {
   onRemove?: () => void;
   stock?: StockPriceData | null;
   priceLoading?: boolean;
+  watchlistMode?: boolean;
 }
 
 function dotVariant(
@@ -51,6 +52,7 @@ export function CompanyCard({
   onRemove,
   stock,
   priceLoading = false,
+  watchlistMode = false,
 }: Props) {
   const isFetching =
     item.data_status === 'fetching' ||
@@ -99,7 +101,7 @@ export function CompanyCard({
               </Text>
             </View>
             <View style={styles.priceCol}>
-              {isLoading ? (
+              {watchlistMode ? null : isLoading ? (
                 <>
                   <Shimmer style={styles.shimmerPrice} borderRadius={6} />
                   <Shimmer style={styles.shimmerChange} borderRadius={4} />

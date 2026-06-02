@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { alerts } from '../api/client';
 import type { AlertDetail, Receipt } from '../api/types';
 import { DiffText } from '../components/DiffText';
+import { MyNotesSection } from '../components/MyNotesSection';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { ReceiptHighlight } from '../components/ui/ReceiptHighlight';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -198,6 +199,12 @@ export function AlertDetailScreen({ route, navigation }: Props) {
             <Text style={styles.primaryBtnText}>Ask AI About This</Text>
           </PressableScale>
         </View>
+
+        <MyNotesSection
+          ticker={alert.ticker ?? ticker ?? ''}
+          alertId={alertId}
+          filingId={alert.filing_id ?? undefined}
+        />
       </ScrollView>
     </View>
   );

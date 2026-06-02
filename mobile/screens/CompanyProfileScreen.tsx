@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,9 +9,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { TrendingDown, TrendingUp } from 'lucide-react-native';
-import { companies } from '../api/client';
-import type { CompanyProfile } from '../api/types';
+import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { companies, watchlist as watchlistApi } from '../api/client';
+import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
+import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
+import { useToast } from '../components/ui/Toast';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from '../components/ui/PressableScale';
 import { Timeline } from '../components/ui/Timeline';
@@ -30,20 +32,26 @@ export function CompanyProfileScreen({
   navigation: {
     navigate: (screen: string, params?: object) => void;
     goBack: () => void;
+    setOptions: (options: object) => void;
   };
 }) {
   const { ticker } = route.params;
   const { requireTrial } = useTrial();
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<string | null>('alerts');
+  const [expanded, setExpanded] = useState<string | null>('filings');
+  const [onWatchlist, setOnWatchlist] = useState(false);
+  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+  const { show, Toast } = useToast();
   const { prices } = useLiveStockPrices([ticker]);
   const stock = prices[ticker.toUpperCase()];
 
   useEffect(() => {
     (async () => {
       try {
-        setProfile(await companies.profile(ticker));
+        const p = await companies.profile(ticker);
+        setProfile(p);
+        setOnWatchlist(p.is_on_watchlist ?? false);
       } catch {
         setProfile(null);
       } finally {
@@ -52,12 +60,43 @@ export function CompanyProfileScreen({
     })();
   }, [ticker]);
 
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable
+          onPress={async () => {
+            try {
+              if (onWatchlist) {
+                await watchlistApi.remove(ticker);
+                setOnWatchlist(false);
+                show(`${ticker.toUpperCase()} removed from watchlist`);
+              } else {
+                await watchlistApi.add(ticker);
+                setOnWatchlist(true);
+                show(`${ticker.toUpperCase()} added to watchlist`);
+              }
+            } catch {
+              Alert.alert('Error', 'Could not update watchlist');
+            }
+          }}
+          style={{ marginRight: 12 }}
+        >
+          <Bookmark
+            size={22}
+            color={onWatchlist ? colors.accentAmber : colors.textSecondary}
+            fill={onWatchlist ? colors.accentAmber : 'transparent'}
+          />
+        </Pressable>
+      ),
+    });
+  }, [navigation, onWatchlist, ticker, show]);
+
   const openAlert = (alertId: string) => {
     navigation.navigate('AlertDetail', { alertId, ticker });
   };
 
-  const openFiling = (filingId: string) => {
-    navigation.navigate('FilingDetail', { ticker, filingId });
+  const openFiling = (filingId: string, highlight?: string) => {
+    navigation.navigate('FilingDetail', { ticker, filingId, highlight });
   };
 
   if (loading) {
@@ -82,6 +121,10 @@ export function CompanyProfileScreen({
     profile.earnings_days_until <= 30;
 
   const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
+  const hasInsiderActivity = (profile.insider_timeline ?? []).length > 0;
+  const hasTranscripts = (profile.recent_transcripts ?? []).length > 0;
+  const hasRecentAlerts = profile.recent_alerts.length > 0;
+  const hasUpcomingEarnings = Boolean(profile.upcoming_earnings);
 
   const filingDateLabel = profile.last_filing_date
     ? new Date(profile.last_filing_date).toLocaleDateString(undefined, {
@@ -93,6 +136,7 @@ export function CompanyProfileScreen({
 
   return (
     <ScrollView style={styles.container}>
+      <Toast />
       <View style={styles.hero}>
         <Text style={styles.name}>{profile.company_name}</Text>
         <Text style={styles.ticker}>{profile.ticker}</Text>
@@ -148,6 +192,12 @@ export function CompanyProfileScreen({
         </Text>
       </PressableScale>
 
+      <DecisionSupportPanel
+        ticker={ticker}
+        cachedAt={profile.decision_support_cached_at}
+        onOpenFiling={openFiling}
+      />
+
       {profile.is_foreign_filer ? (
         <View style={styles.foreignBanner}>
           <Text style={styles.foreignBannerText}>
@@ -156,38 +206,59 @@ export function CompanyProfileScreen({
         </View>
       ) : null}
 
-      {profile.since_you_added ? (
+      {profile.since_you_added && profile.since_you_added.items.length > 0 ? (
         <View style={styles.activityCard}>
           <Text style={styles.activityTitle}>Since You Added This</Text>
-          {profile.since_you_added.empty_message ? (
-            <Text style={styles.muted}>{profile.since_you_added.empty_message}</Text>
-          ) : (
-            <Timeline
-              items={profile.since_you_added.items.map((item) => ({
-                id: item.alert_id,
-                title: item.summary ?? 'Material change detected',
-                subtitle: `${item.filing_type ?? 'Filing'} · ${
-                  item.filed_at
-                    ? new Date(item.filed_at).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })
-                    : '—'
-                }`,
-                dotColor: 'amber' as const,
-                onPress: () => openAlert(item.alert_id),
-              }))}
-            />
+          <Timeline
+            items={profile.since_you_added.items.map((item) => ({
+              id: item.alert_id,
+              title: item.summary ?? 'Material change detected',
+              subtitle: `${item.filing_type ?? 'Filing'} · ${
+                item.filed_at
+                  ? new Date(item.filed_at).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })
+                  : '—'
+              }${item.has_note ? ' · Note' : ''}`,
+              dotColor: 'amber' as const,
+              onPress: () => openAlert(item.alert_id),
+            }))}
+          />
+          {profile.since_you_added.items.map((item) =>
+            item.has_note ? (
+              <Pressable
+                key={`note-btn-${item.alert_id}`}
+                style={styles.noteToggle}
+                onPress={() =>
+                  setExpandedNotes((prev) => ({
+                    ...prev,
+                    [item.alert_id]: !prev[item.alert_id],
+                  }))
+                }
+              >
+                <StickyNote size={14} color={colors.accentAmber} />
+                <Text style={styles.noteToggleText}>
+                  {expandedNotes[item.alert_id] ? 'Hide note' : 'View note'}
+                </Text>
+              </Pressable>
+            ) : null
+          )}
+          {profile.since_you_added.items.map(
+            (item) =>
+              item.has_note && expandedNotes[item.alert_id] ? (
+                <View key={`note-${item.alert_id}`} style={styles.inlineNote}>
+                  <Text style={styles.inlineNoteText}>{item.note_text}</Text>
+                </View>
+              ) : null
           )}
         </View>
       ) : null}
 
-      <View style={styles.activityCard}>
-        <Text style={styles.activityTitle}>Recent filing activity</Text>
-        {filingRows.length === 0 ? (
-          <Text style={styles.muted}>No processed filings yet</Text>
-        ) : (
+      {filingRows.length > 0 ? (
+        <View style={styles.activityCard}>
+          <Text style={styles.activityTitle}>Recent filing activity</Text>
           <Timeline
             items={filingRows.map((row) => ({
               id: row.filing_id,
@@ -200,18 +271,23 @@ export function CompanyProfileScreen({
                   : () => openFiling(row.filing_id),
             }))}
           />
-        )}
-      </View>
+        </View>
+      ) : null}
 
-      <Card
-        title="Recent Alerts"
-        open={expanded === 'alerts'}
-        onPress={() => setExpanded(expanded === 'alerts' ? null : 'alerts')}
-      >
-        {profile.recent_alerts.length === 0 ? (
-          <Text style={styles.muted}>No recent alerts</Text>
-        ) : (
-          profile.recent_alerts.map((a) => (
+      {profile.earnings_aftermath ? (
+        <EarningsAftermathCard
+          data={profile.earnings_aftermath}
+          onOpenFiling={(id, signal) => openFiling(id, signal)}
+        />
+      ) : null}
+
+      {hasRecentAlerts ? (
+        <Card
+          title="Recent Alerts"
+          open={expanded === 'alerts'}
+          onPress={() => setExpanded(expanded === 'alerts' ? null : 'alerts')}
+        >
+          {profile.recent_alerts.map((a) => (
             <TouchableOpacity
               key={a.id}
               onPress={() => openAlert(a.id)}
@@ -221,21 +297,21 @@ export function CompanyProfileScreen({
                 {a.summary}
               </Text>
             </TouchableOpacity>
-          ))
-        )}
-      </Card>
+          ))}
+        </Card>
+      ) : null}
 
-      <Card
-        title="Upcoming Events"
-        open={expanded === 'events'}
-        onPress={() => setExpanded(expanded === 'events' ? null : 'events')}
-      >
-        <Text style={styles.listItem}>
-          {profile.upcoming_earnings
-            ? `Earnings: ${new Date(profile.upcoming_earnings).toLocaleDateString()}`
-            : 'No earnings date on file'}
-        </Text>
-      </Card>
+      {hasUpcomingEarnings ? (
+        <Card
+          title="Upcoming Events"
+          open={expanded === 'events'}
+          onPress={() => setExpanded(expanded === 'events' ? null : 'events')}
+        >
+          <Text style={styles.listItem}>
+            Earnings: {new Date(profile.upcoming_earnings!).toLocaleDateString()}
+          </Text>
+        </Card>
+      ) : null}
 
       <Card
         title="Filing History"
@@ -267,15 +343,13 @@ export function CompanyProfileScreen({
         )}
       </Card>
 
-      <Card
-        title="Earnings Call Transcripts"
-        open={expanded === 'transcripts'}
-        onPress={() => setExpanded(expanded === 'transcripts' ? null : 'transcripts')}
-      >
-        {(profile.recent_transcripts ?? []).length === 0 ? (
-          <Text style={styles.muted}>No transcripts indexed yet</Text>
-        ) : (
-          profile.recent_transcripts.map((t) => (
+      {hasTranscripts ? (
+        <Card
+          title="Earnings Call Transcripts"
+          open={expanded === 'transcripts'}
+          onPress={() => setExpanded(expanded === 'transcripts' ? null : 'transcripts')}
+        >
+          {profile.recent_transcripts.map((t) => (
             <TouchableOpacity
               key={t.id}
               style={styles.linkRow}
@@ -293,124 +367,124 @@ export function CompanyProfileScreen({
                   : t.call_type}
               </Text>
             </TouchableOpacity>
-          ))
-        )}
-      </Card>
+          ))}
+        </Card>
+      ) : null}
 
-      <Card
-        title="Insider Activity"
-        open={expanded === 'insider'}
-        onPress={() => setExpanded(expanded === 'insider' ? null : 'insider')}
-      >
-        {profile.insider_summary_90d ? (
-          <Text style={styles.insiderSummary}>
-            In the last 90 days insiders bought{' '}
-            {Math.round(profile.insider_summary_90d.bought_shares).toLocaleString()} shares worth $
-            {Math.round(profile.insider_summary_90d.bought_value).toLocaleString()} and sold{' '}
-            {Math.round(profile.insider_summary_90d.sold_shares).toLocaleString()} shares worth $
-            {Math.round(profile.insider_summary_90d.sold_value).toLocaleString()}.
-          </Text>
-        ) : null}
+      {hasInsiderActivity ? (
+        <Card
+          title="Insider Activity"
+          open={expanded === 'insider'}
+          onPress={() => setExpanded(expanded === 'insider' ? null : 'insider')}
+        >
+          {profile.insider_summary_90d ? (
+            <Text style={styles.insiderSummary}>
+              In the last 90 days insiders bought{' '}
+              {Math.round(profile.insider_summary_90d.bought_shares).toLocaleString()} shares worth $
+              {Math.round(profile.insider_summary_90d.bought_value).toLocaleString()} and sold{' '}
+              {Math.round(profile.insider_summary_90d.sold_shares).toLocaleString()} shares worth $
+              {Math.round(profile.insider_summary_90d.sold_value).toLocaleString()}.
+            </Text>
+          ) : null}
 
-        {(profile.insider_timeline ?? []).length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.timelineScroll}
-            contentContainerStyle={styles.timelineContent}
-          >
-            {(profile.insider_timeline ?? []).map((item) => {
-              const val = item.total_value ?? 0;
-              const size = Math.min(28, Math.max(10, 10 + Math.sqrt(val) / 800));
-              const isBuy = item.transaction_type === 'Buy';
-              const color = item.is_plan
-                ? colors.textSecondary
-                : isBuy
-                  ? colors.success
-                  : colors.danger;
-              return (
-                <View key={item.id} style={styles.timelineDotWrap}>
-                  <View
-                    style={[
-                      styles.timelineDot,
-                      {
-                        width: size,
-                        height: size,
-                        borderRadius: size / 2,
-                        backgroundColor: color,
-                      },
-                    ]}
-                  />
-                </View>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+          {(profile.insider_timeline ?? []).length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.timelineScroll}
+              contentContainerStyle={styles.timelineContent}
+            >
+              {(profile.insider_timeline ?? []).map((item) => {
+                const val = item.total_value ?? 0;
+                const size = Math.min(28, Math.max(10, 10 + Math.sqrt(val) / 800));
+                const isBuy = item.transaction_type === 'Buy';
+                const color = item.is_plan
+                  ? colors.textSecondary
+                  : isBuy
+                    ? colors.success
+                    : colors.danger;
+                return (
+                  <View key={item.id} style={styles.timelineDotWrap}>
+                    <View
+                      style={[
+                        styles.timelineDot,
+                        {
+                          width: size,
+                          height: size,
+                          borderRadius: size / 2,
+                          backgroundColor: color,
+                        },
+                      ]}
+                    />
+                  </View>
+                );
+              })}
+            </ScrollView>
+          ) : null}
 
-        {(profile.insider_activity ?? []).length === 0 ? (
-          <Text style={styles.muted}>No significant insider trades on file</Text>
-        ) : (
-          profile.insider_activity.map((item) => {
-            const isBuy = item.transaction_type === 'Buy';
-            return (
-              <PressableScale
-                key={item.id}
-                style={styles.insiderRow}
-                onPress={() =>
-                  Alert.alert(
-                    item.filer_name ?? 'Insider transaction',
-                    [
-                      item.filer_title,
-                      item.summary,
-                      item.transaction_date
-                        ? new Date(item.transaction_date).toLocaleDateString()
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join('\n\n')
-                  )
-                }
-              >
-                <View
-                  style={[
-                    styles.insiderDot,
-                    {
-                      backgroundColor: item.is_plan
-                        ? colors.textSecondary
-                        : isBuy
-                          ? colors.success
-                          : colors.danger,
-                    },
-                  ]}
-                />
-                <View style={styles.insiderBody}>
-                  <Text style={styles.insiderName}>
-                    {item.filer_name}
-                    {item.filer_title ? ` · ${item.filer_title}` : ''}
-                  </Text>
-                  <Text style={styles.insiderAction}>
-                    {item.is_plan
-                      ? '10b5-1 plan'
-                      : isBuy
-                        ? 'Open market purchase'
-                        : 'Open market sale'}{' '}
-                    · {item.shares_amount?.toLocaleString() ?? '—'} shares @ $
-                    {item.price_per_share?.toFixed(2) ?? '—'} · $
-                    {item.total_value != null
-                      ? item.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })
-                      : '—'}
-                  </Text>
-                  <Text style={styles.insiderDate}>
-                    {item.transaction_date
-                      ? new Date(item.transaction_date).toLocaleDateString()
-                      : '—'}
-                  </Text>
-                </View>
-              </PressableScale>
-            );
-          })
-        )}
-      </Card>
+          {(profile.insider_activity ?? []).length > 0
+            ? profile.insider_activity.map((item) => {
+                const isBuy = item.transaction_type === 'Buy';
+                return (
+                  <PressableScale
+                    key={item.id}
+                    style={styles.insiderRow}
+                    onPress={() =>
+                      Alert.alert(
+                        item.filer_name ?? 'Insider transaction',
+                        [
+                          item.filer_title,
+                          item.summary,
+                          item.transaction_date
+                            ? new Date(item.transaction_date).toLocaleDateString()
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join('\n\n')
+                      )
+                    }
+                  >
+                    <View
+                      style={[
+                        styles.insiderDot,
+                        {
+                          backgroundColor: item.is_plan
+                            ? colors.textSecondary
+                            : isBuy
+                              ? colors.success
+                              : colors.danger,
+                        },
+                      ]}
+                    />
+                    <View style={styles.insiderBody}>
+                      <Text style={styles.insiderName}>
+                        {item.filer_name}
+                        {item.filer_title ? ` · ${item.filer_title}` : ''}
+                      </Text>
+                      <Text style={styles.insiderAction}>
+                        {item.is_plan
+                          ? '10b5-1 plan'
+                          : isBuy
+                            ? 'Open market purchase'
+                            : 'Open market sale'}{' '}
+                        · {item.shares_amount?.toLocaleString() ?? '—'} shares @ $
+                        {item.price_per_share?.toFixed(2) ?? '—'} · $
+                        {item.total_value != null
+                          ? item.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })
+                          : '—'}
+                      </Text>
+                      <Text style={styles.insiderDate}>
+                        {item.transaction_date
+                          ? new Date(item.transaction_date).toLocaleDateString()
+                          : '—'}
+                      </Text>
+                    </View>
+                  </PressableScale>
+                );
+              })
+            : null}
+        </Card>
+      ) : null}
 
       {earningsSoon && (
         <TouchableOpacity
@@ -444,6 +518,65 @@ export function CompanyProfileScreen({
         <Text style={styles.askAiBtnText}>Ask AI</Text>
       </PressableScale>
     </ScrollView>
+  );
+}
+
+function EarningsAftermathCard({
+  data,
+  onOpenFiling,
+}: {
+  data: EarningsAftermathSection;
+  onOpenFiling: (filingId: string, signal?: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <View style={styles.activityCard}>
+      <TouchableOpacity onPress={() => setOpen(!open)}>
+        <Text style={styles.activityTitle}>Earnings Aftermath {open ? '▼' : '▶'}</Text>
+      </TouchableOpacity>
+      {open ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={styles.aftermathHeading}>Promises vs reality</Text>
+          {data.promises_vs_reality.map((item, idx) => (
+            <PressableScale
+              key={`pvr-${idx}`}
+              style={styles.aftermathRow}
+              onPress={() =>
+                onOpenFiling(item.source_filing_id, item.what_was_guided ?? item.what_happened)
+              }
+            >
+              <Text style={styles.aftermathText}>{item.what_was_guided}</Text>
+              <Text style={styles.aftermathSub}>{item.what_happened}</Text>
+              {item.verdict ? (
+                <Text style={styles.verdictPill}>{item.verdict}</Text>
+              ) : null}
+            </PressableScale>
+          ))}
+          <Text style={styles.aftermathHeading}>Tone changes</Text>
+          {data.tone_changes.map((item, idx) => (
+            <PressableScale
+              key={`tone-${idx}`}
+              style={styles.aftermathRow}
+              onPress={() => onOpenFiling(item.source_filing_id, item.change)}
+            >
+              <Text style={styles.aftermathText}>{item.change}</Text>
+              <Text style={styles.aftermathSub}>{item.significance}</Text>
+            </PressableScale>
+          ))}
+          <Text style={styles.aftermathHeading}>Filing changes after call</Text>
+          {data.filing_changes_after_call.map((item, idx) => (
+            <PressableScale
+              key={`fc-${idx}`}
+              style={styles.aftermathRow}
+              onPress={() => onOpenFiling(item.source_filing_id, item.change)}
+            >
+              <Text style={styles.aftermathText}>{item.section}</Text>
+              <Text style={styles.aftermathSub}>{item.change}</Text>
+            </PressableScale>
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -566,4 +699,36 @@ const styles = StyleSheet.create({
   timelineContent: { alignItems: 'center', paddingVertical: 8, gap: 6 },
   timelineDotWrap: { marginHorizontal: 3 },
   timelineDot: { opacity: 0.9 },
+  inlineNote: {
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  inlineNoteText: { fontSize: 13, color: colors.textSecondary, lineHeight: 18 },
+  noteToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  noteToggleText: { fontSize: 12, color: colors.accentAmber },
+  aftermathHeading: {
+    fontWeight: '700',
+    fontSize: 14,
+    color: colors.textPrimary,
+    marginTop: spacing.sm,
+    marginBottom: 4,
+  },
+  aftermathRow: {
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  aftermathText: { fontSize: 14, color: colors.textPrimary, lineHeight: 20 },
+  aftermathSub: { fontSize: 13, color: colors.textSecondary, marginTop: 4, lineHeight: 18 },
+  verdictPill: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accentGreen,
+    textTransform: 'uppercase',
+  },
 });

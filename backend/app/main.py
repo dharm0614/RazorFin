@@ -23,6 +23,8 @@ from backend.app.api import (
     portfolio_routes,
     subscription_routes,
     user_routes,
+    watchlist_routes,
+    notes_routes,
 )
 from backend.app.redis_client import close_redis
 
@@ -68,6 +70,8 @@ app.include_router(filing_routes.router, prefix="/filings")
 app.include_router(insider_routes.router, prefix="/insider")
 app.include_router(portfolio_routes.router, prefix="/portfolio")
 app.include_router(user_routes.router, prefix="/user")
+app.include_router(watchlist_routes.router, prefix="/watchlist")
+app.include_router(notes_routes.router, prefix="/notes")
 app.include_router(debug_routes.router, prefix="/debug")
 
 

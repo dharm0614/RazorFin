@@ -139,6 +139,50 @@ async def ensure_schema_updates() -> None:
         "ALTER TABLE companies ADD COLUMN IF NOT EXISTS data_fetch_started_at TIMESTAMPTZ",
         "UPDATE holdings SET date_added = COALESCE(date_added, last_updated, NOW()) WHERE date_added IS NULL",
         "ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS apple_original_transaction_id VARCHAR(255)",
+        """
+        CREATE TABLE IF NOT EXISTS watchlist (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            ticker VARCHAR(20) NOT NULL,
+            added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            notes TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_watchlist_user_id ON watchlist (user_id)",
+        "CREATE INDEX IF NOT EXISTS ix_watchlist_ticker ON watchlist (ticker)",
+        """
+        CREATE TABLE IF NOT EXISTS decision_support_cache (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            ticker VARCHAR(20) NOT NULL,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            analysis_json JSONB,
+            generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_decision_support_user_ticker ON decision_support_cache (user_id, ticker)",
+        """
+        CREATE TABLE IF NOT EXISTS earnings_aftermath (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            ticker VARCHAR(20) NOT NULL,
+            transcript_id UUID NOT NULL REFERENCES transcripts(id) ON DELETE CASCADE,
+            analysis_json JSONB,
+            generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_earnings_aftermath_ticker ON earnings_aftermath (ticker)",
+        """
+        CREATE TABLE IF NOT EXISTS notes (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            alert_id UUID REFERENCES alerts(id) ON DELETE SET NULL,
+            filing_id UUID REFERENCES filings(id) ON DELETE SET NULL,
+            ticker VARCHAR(20) NOT NULL,
+            note_text TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_notes_user_id ON notes (user_id)",
     ]
     async with engine.begin() as conn:
         for stmt in statements:
@@ -155,10 +199,13 @@ async def create_tables() -> list[str]:
         Chunk,
         Company,
         Credit,
+        DecisionSupportCache,
         DeviceToken,
+        EarningsAftermath,
         Filing,
         HealthScore,
         Holding,
+        Note,
         Portfolio,
         Referral,
         ReferralCode,
@@ -167,6 +214,7 @@ async def create_tables() -> list[str]:
         Subscription,
         Transcript,
         User,
+        Watchlist,
     )
 
     table_names = sorted(Base.metadata.tables.keys())
