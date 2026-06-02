@@ -115,7 +115,8 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
       contextData: JSON.parse(JSON.stringify(brief)) as Record<string, unknown>,
       presentationModal: true,
     };
-    const hasChatRoute = navigation.getState().routeNames.includes('Chat');
+    const routeNames = navigation.getState().routeNames as string[];
+    const hasChatRoute = routeNames.includes('Chat');
     if (hasChatRoute) {
       (navigation as { navigate: (screen: 'Chat', params: ChatScreenParams) => void }).navigate(
         'Chat',
