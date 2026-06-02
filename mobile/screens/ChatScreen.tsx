@@ -1,26 +1,30 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Keyboard,
-  KeyboardAvoidingView,
+  KeyboardEvent,
   Platform,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Bot, ArrowUp, FileText, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
 import type { Receipt } from '../api/types';
 import { ChatAssistantMessage } from '../components/ChatAssistantMessage';
-import { PressableScale } from '../components/ui/PressableScale';
-import { TypingIndicator } from '../components/ui/TypingIndicator';
+import { SuggestedQuestions } from '../components/SuggestedQuestions';
+import { TypingDot } from '../components/TypingDot';
 import { colors, spacing } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
 import { navigationRef } from '../navigation/navigationRef';
+import type { ChatContextType } from '../navigation/chatParams';
 import type {
   AlertsStackParamList,
   ChatStackParamList,
@@ -40,13 +44,25 @@ type Props =
 interface Message {
   id: string;
   role: 'user' | 'assistant';
-  text: string;
+  content: string;
   receipts?: Receipt[];
-  streaming?: boolean;
 }
 
 const STATIC_DISCLAIMER =
-  'RazorFin provides information from public SEC filings. This is not investment advice.';
+  'RazorFin provides information from public SEC filings. Not investment advice.';
+
+function contextLabelFor(
+  ticker: string,
+  contextType?: ChatContextType | null,
+  filingLabel?: string
+): string | null {
+  if (filingLabel) return filingLabel;
+  if (!contextType || contextType === 'general') return null;
+  if (contextType === 'pre_earnings_brief') return `${ticker} Pre-Earnings Brief`;
+  if (contextType === 'company_profile') return `${ticker} Company Profile`;
+  if (contextType === 'alert_detail') return `${ticker} Alert`;
+  return null;
+}
 
 export function ChatScreen({ route, navigation }: Props) {
   const {
@@ -62,33 +78,62 @@ export function ChatScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const keyboardHeight = useRef(new Animated.Value(0)).current;
+
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState(initialQuestion ?? '');
-  const [inputFocused, setInputFocused] = useState(false);
-  const [streaming, setStreaming] = useState(false);
+  const [conversationHistory, setConversationHistory] = useState<
+    Array<{ role: string; content: string }>
+  >([]);
+  const [inputText, setInputText] = useState(initialQuestion ?? '');
+  const [isFocused, setIsFocused] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false);
 
-  const keyboardOffset = Platform.OS === 'ios' ? insets.top + 44 : 0;
+  const isModal =
+    presentationModal === true || route.name === 'ContextChat';
+  const contextLabel = contextLabelFor(
+    ticker,
+    contextType ?? 'general',
+    filingLabel
+  );
+  const resolvedContextType = (contextType ?? 'general') as ChatContextType;
 
   const scrollToBottom = useCallback((animated = true) => {
     requestAnimationFrame(() => {
-      scrollRef.current?.scrollToEnd({ animated });
+      scrollViewRef.current?.scrollToEnd({ animated });
     });
   }, []);
 
   useLayoutEffect(() => {
-    if (presentationModal) {
-      navigation.setOptions({
-        headerLeft: () => (
-          <PressableScale onPress={() => navigation.goBack()} style={styles.modalClose}>
-            <X size={22} color={colors.accentGreen} />
-            <Text style={styles.modalCloseText}>Close</Text>
-          </PressableScale>
-        ),
-      });
-    }
-  }, [navigation, presentationModal]);
+    navigation.setOptions({ headerShown: false });
+  }, [navigation]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e: KeyboardEvent) => {
+      Animated.timing(keyboardHeight, {
+        toValue: e.endCoordinates.height,
+        duration: e.duration || 250,
+        useNativeDriver: false,
+      }).start(() => scrollToBottom(true));
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, (e: KeyboardEvent) => {
+      Animated.timing(keyboardHeight, {
+        toValue: 0,
+        duration: e.duration || 250,
+        useNativeDriver: false,
+      }).start();
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [keyboardHeight, scrollToBottom]);
 
   useEffect(() => {
     if (autoFocus) {
@@ -98,11 +143,11 @@ export function ChatScreen({ route, navigation }: Props) {
   }, [autoFocus]);
 
   useEffect(() => {
-    if (messages.length > 0 || awaitingFirstToken || streaming) {
+    if (messages.length > 0 || isLoading) {
       const t = setTimeout(() => scrollToBottom(true), 50);
       return () => clearTimeout(t);
     }
-  }, [messages, awaitingFirstToken, streaming, scrollToBottom]);
+  }, [messages, isLoading, scrollToBottom]);
 
   const openFiling = useCallback(
     (targetFilingId: string, sectionName: string) => {
@@ -129,297 +174,466 @@ export function ChatScreen({ route, navigation }: Props) {
     [navigation, ticker]
   );
 
-  const performSend = async (q: string) => {
-    Keyboard.dismiss();
-    void hapticMedium();
-    setInput('');
+  const handleSend = useCallback(
+    async (overrideMessage?: string) => {
+      const message = (overrideMessage ?? inputText).trim();
+      if (!message || isLoading) return;
 
-    const conversationHistory = messages.map((m) => ({
-      role: m.role,
-      content: m.text,
-    }));
-
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', text: q };
-    const assistantId = `${Date.now()}-ai`;
-
-    setMessages((m) => [...m, userMsg]);
-    setStreaming(true);
-    setAwaitingFirstToken(true);
-
-    setMessages((m) => [
-      ...m,
-      { id: assistantId, role: 'assistant', text: '', streaming: true },
-    ]);
-
-    try {
-      await chat.stream(
-        {
-          question: q,
-          ticker,
-          contextType: contextType ?? 'general',
-          contextData: contextData ?? null,
-          conversationHistory,
-          filingId: filingId ?? null,
-        },
-        {
-          onText: (text) => {
-            setAwaitingFirstToken(false);
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantId ? { ...msg, text: msg.text + text } : msg
-              )
-            );
-            scrollToBottom(false);
-          },
-          onDone: (meta) => {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantId
-                  ? {
-                      ...msg,
-                      streaming: false,
-                      receipts: meta.receipts,
-                    }
-                  : msg
-              )
-            );
-          },
-          onError: (detail) => {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantId
-                  ? {
-                      ...msg,
-                      streaming: false,
-                      text:
-                        detail.includes('429') || detail.toLowerCase().includes('credit')
-                          ? 'You have used all your query credits. Upgrade to Platinum for unlimited queries.'
-                          : `Sorry, I could not answer that. (${detail})`,
-                    }
-                  : msg
-              )
-            );
-          },
-        }
-      );
-    } catch (err: unknown) {
-      if (__DEV__) {
-        console.warn('[ChatScreen] stream failed', err);
-      }
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === assistantId
-            ? {
-                ...msg,
-                streaming: false,
-                text: 'Sorry, I could not answer that. Check your credits or connection.',
-              }
-            : msg
-        )
-      );
-    } finally {
-      setStreaming(false);
-      setAwaitingFirstToken(false);
+      void hapticMedium();
+      setInputText('');
       Keyboard.dismiss();
-      scrollToBottom(true);
-    }
+      setIsLoading(true);
+      setAwaitingFirstToken(true);
+
+      const userMessage: Message = {
+        id: Date.now().toString(),
+        role: 'user',
+        content: message,
+      };
+      const assistantId = `${Date.now() + 1}-ai`;
+      const historyForApi = [...conversationHistory];
+
+      setMessages((prev) => [
+        ...prev,
+        userMessage,
+        { id: assistantId, role: 'assistant', content: '' },
+      ]);
+      setTimeout(() => scrollToBottom(true), 50);
+
+      let assistantAnswer = '';
+
+      try {
+        await chat.send(
+          {
+            question: message,
+            ticker,
+            contextType: resolvedContextType,
+            contextData: contextData ?? null,
+            conversationHistory: historyForApi,
+            filingId: filingId ?? null,
+          },
+          {
+            onText: (text) => {
+              setAwaitingFirstToken(false);
+              assistantAnswer += text;
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, content: m.content + text }
+                    : m
+                )
+              );
+              scrollToBottom(false);
+            },
+            onDone: (meta) => {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId ? { ...m, receipts: meta.receipts } : m
+                )
+              );
+            },
+            onError: () => {
+              /* handled via catch / fallback in client */
+            },
+          }
+        );
+      } catch {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: 'Something went wrong. Please try again.',
+                }
+              : m
+          )
+        );
+        assistantAnswer = 'Something went wrong. Please try again.';
+      } finally {
+        setIsLoading(false);
+        setAwaitingFirstToken(false);
+        const finalAssistant = assistantAnswer.trim();
+        if (finalAssistant) {
+          setConversationHistory((prev) => [
+            ...prev,
+            { role: 'user', content: message },
+            { role: 'assistant', content: finalAssistant },
+          ]);
+        }
+        setTimeout(() => scrollToBottom(true), 100);
+      }
+    },
+    [
+      inputText,
+      isLoading,
+      conversationHistory,
+      ticker,
+      resolvedContextType,
+      contextData,
+      filingId,
+      scrollToBottom,
+    ]
+  );
+
+  const handleSuggestedQuestion = useCallback(
+    (question: string) => {
+      if (!requireTrial(() => void handleSend(question))) return;
+    },
+    [requireTrial, handleSend]
+  );
+
+  const trySend = () => {
+    const q = inputText.trim();
+    if (!q || isLoading) return;
+    if (!requireTrial(() => void handleSend())) return;
   };
 
-  const send = () => {
-    const q = input.trim();
-    if (!q || streaming) return;
-    if (!requireTrial(() => void performSend(q))) return;
-  };
-
-  const canSend = input.trim().length > 0 && !streaming;
+  const canSend = inputText.trim().length > 0 && !isLoading;
+  const showTyping = isLoading && awaitingFirstToken;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={keyboardOffset}
-    >
-      {filingLabel ? (
-        <View style={styles.contextBanner}>
-          <FileText size={12} color={colors.accentGreen} />
-          <Text style={styles.contextText} numberOfLines={1}>
-            Asking about {filingLabel}
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={[
+            styles.headerBtn,
+            isModal && styles.headerBtnModal,
+          ]}
+        >
+          <Ionicons
+            name={isModal ? 'close' : 'chevron-back'}
+            size={16}
+            color={isModal ? colors.accentGreen : colors.textPrimary}
+          />
+          <Text
+            style={[
+              styles.headerBtnText,
+              isModal && styles.headerBtnTextModal,
+            ]}
+          >
+            {isModal ? 'Close' : 'Back'}
           </Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Ask AI</Text>
+        <View style={styles.headerSpacer} />
+      </View>
+
+      {contextLabel ? (
+        <View style={styles.contextBanner}>
+          <Ionicons name="document-text-outline" size={14} color={colors.accentGreen} />
+          <Text style={styles.contextText}>{contextLabel}</Text>
         </View>
       ) : null}
 
-      <Text style={styles.staticDisclaimer}>{STATIC_DISCLAIMER}</Text>
+      <Text style={styles.disclaimer}>{STATIC_DISCLAIMER}</Text>
 
       <ScrollView
-        ref={scrollRef}
+        ref={scrollViewRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        onContentSizeChange={() => scrollToBottom(false)}
+        keyboardDismissMode="interactive"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onContentSizeChange={() => scrollToBottom(true)}
+        onLayout={() => scrollToBottom(false)}
       >
-        {messages.map((item) =>
-          item.role === 'user' ? (
-            <View key={item.id} style={styles.userRow}>
-              <View style={styles.userBubble}>
-                <Text style={styles.userText}>{item.text}</Text>
-              </View>
+        {messages.length === 0 && (
+          <View style={styles.emptyState}>
+            <View style={styles.emptyIconWrap}>
+              <Ionicons name="hardware-chip-outline" size={28} color={colors.accentGreen} />
             </View>
-          ) : (
-            <View key={item.id} style={styles.aiRow}>
-              <View style={styles.aiIcon}>
-                <Bot size={16} color={colors.accentGreen} />
+            <Text style={styles.emptyTitle}>Ask me anything</Text>
+            <Text style={styles.emptySubtitle}>
+              I have access to SEC filings, earnings transcripts, and insider activity.
+              I also use my full knowledge of finance and markets.
+            </Text>
+            <SuggestedQuestions
+              contextType={resolvedContextType}
+              onSelect={handleSuggestedQuestion}
+            />
+          </View>
+        )}
+
+        {messages.map((message, index) => (
+          <View
+            key={message.id}
+            style={[
+              styles.messageRow,
+              message.role === 'user' ? styles.messageRowUser : styles.messageRowAi,
+              index === messages.length - 1 && styles.messageRowLast,
+            ]}
+          >
+            {message.role === 'assistant' && (
+              <View style={styles.assistantAvatar}>
+                <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
               </View>
-              <View style={styles.aiContent}>
-                {item.text.length > 0 ? (
+            )}
+            <View
+              style={[
+                styles.messageBubble,
+                message.role === 'user' && styles.userBubble,
+              ]}
+            >
+              {message.role === 'assistant' ? (
+                message.content.length > 0 ? (
                   <ChatAssistantMessage
-                    text={item.text}
+                    text={message.content}
                     onOpenFiling={openFiling}
                   />
-                ) : item.streaming && awaitingFirstToken ? (
-                  <TypingIndicator />
-                ) : null}
-              </View>
+                ) : null
+              ) : (
+                <Text style={styles.userText}>{message.content}</Text>
+              )}
             </View>
-          )
+          </View>
+        ))}
+
+        {showTyping && (
+          <View style={styles.typingRow}>
+            <View style={styles.assistantAvatar}>
+              <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
+            </View>
+            <View style={styles.typingDots}>
+              <TypingDot delay={0} />
+              <TypingDot delay={150} />
+              <TypingDot delay={300} />
+            </View>
+          </View>
         )}
       </ScrollView>
 
-      <View
+      <Animated.View
         style={[
-          styles.inputArea,
-          { paddingBottom: Math.max(insets.bottom, spacing.sm) },
+          styles.inputBar,
+          {
+            paddingBottom: Math.max(insets.bottom, 10),
+            marginBottom: keyboardHeight,
+          },
         ]}
       >
         <TextInput
           ref={inputRef}
-          style={[styles.input, inputFocused && styles.inputFocused]}
-          value={input}
-          onChangeText={setInput}
-          onFocus={() => setInputFocused(true)}
-          onBlur={() => setInputFocused(false)}
-          placeholder="Ask about this company…"
+          style={[styles.input, isFocused && styles.inputFocused]}
+          placeholder="Ask about this company..."
           placeholderTextColor={colors.textTertiary}
+          value={inputText}
+          onChangeText={setInputText}
           multiline
-          editable={!streaming}
+          editable={!isLoading}
+          onFocus={() => {
+            setIsFocused(true);
+            setTimeout(() => scrollToBottom(true), 300);
+          }}
+          onBlur={() => setIsFocused(false)}
+          returnKeyType="done"
+          blurOnSubmit={false}
+          onSubmitEditing={() => {
+            if (inputText.trim() && !isLoading) trySend();
+          }}
         />
-        <PressableScale
-          style={[styles.sendBtn, canSend && styles.sendBtnActive, !canSend && styles.sendBtnDisabled]}
-          onPress={send}
+        <TouchableOpacity
+          onPress={() => {
+            Keyboard.dismiss();
+            trySend();
+          }}
           disabled={!canSend}
-          scaleTo={0.95}
-          enableHaptic={false}
+          activeOpacity={0.75}
+          style={[styles.sendBtn, canSend && styles.sendBtnActive]}
         >
-          <ArrowUp size={20} color={canSend ? colors.background : colors.textSecondary} />
-        </PressableScale>
-      </View>
-    </KeyboardAvoidingView>
+          <Ionicons
+            name="arrow-up"
+            size={20}
+            color={canSend ? colors.background : colors.textTertiary}
+          />
+        </TouchableOpacity>
+      </Animated.View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
-  modalClose: {
+  safeArea: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingRight: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
-  modalCloseText: {
-    fontSize: 17,
+  headerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.inputBackground,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  headerBtnModal: {
+    borderColor: colors.accentGreen,
+  },
+  headerBtnText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 4,
+  },
+  headerBtnTextModal: {
     color: colors.accentGreen,
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  headerSpacer: {
+    width: 70,
   },
   contextBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 28,
     paddingHorizontal: spacing.md,
-    backgroundColor: colors.inputBackground,
+    paddingVertical: 8,
+    backgroundColor: '#0D1F14',
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   contextText: {
-    fontSize: 12,
     color: colors.textSecondary,
+    fontSize: 12,
+    marginLeft: 6,
     flex: 1,
   },
-  staticDisclaimer: {
+  disclaimer: {
     fontSize: 11,
-    lineHeight: 14,
     color: colors.textTertiary,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  scroll: { flex: 1 },
+  scroll: {
+    flex: 1,
+  },
   scrollContent: {
-    flexGrow: 1,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
-    paddingBottom: spacing.base,
+    paddingBottom: 24,
+    flexGrow: 1,
   },
-  userRow: {
-    alignItems: 'flex-end',
+  emptyState: {
+    flex: 1,
+  },
+  emptyIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#0D2B1A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginTop: 40,
     marginBottom: spacing.base,
   },
+  emptyTitle: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    paddingHorizontal: 24,
+    marginBottom: spacing.lg,
+  },
+  messageRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: spacing.base,
+  },
+  messageRowUser: {
+    flexDirection: 'row-reverse',
+  },
+  messageRowAi: {},
+  messageRowLast: {
+    marginBottom: 8,
+  },
+  assistantAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#0D2B1A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    marginTop: 2,
+  },
+  messageBubble: {
+    maxWidth: '82%',
+    flex: 1,
+  },
   userBubble: {
-    maxWidth: '80%',
     backgroundColor: '#0D2B1A',
     borderRadius: 18,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#1A3A2A',
+    maxWidth: '82%',
+    flex: 0,
   },
   userText: {
     color: colors.textPrimary,
     fontSize: 15,
     lineHeight: 22,
   },
-  aiRow: {
+  typingRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: spacing.base,
-    maxWidth: '100%',
-  },
-  aiIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 210, 106, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 210, 106, 0.35)',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 8,
-    marginTop: 2,
+    gap: 8,
+    marginTop: 8,
   },
-  aiContent: {
-    flex: 1,
-    paddingRight: spacing.xs,
-  },
-  inputArea: {
+  typingDots: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.base,
-    paddingTop: spacing.sm,
-    backgroundColor: '#141420',
+    gap: 4,
+    alignItems: 'center',
+  },
+  inputBar: {
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    backgroundColor: colors.background,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
   },
   input: {
     flex: 1,
-    minHeight: 44,
-    maxHeight: 120,
-    backgroundColor: colors.background,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.inputBackground,
+    borderRadius: 22,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 15,
+    paddingVertical: 11,
     color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 20,
+    maxHeight: 100,
+    borderWidth: 1,
+    borderColor: '#2A2A3A',
   },
   inputFocused: {
     borderColor: colors.accentGreen,
@@ -431,11 +645,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   sendBtnActive: {
     backgroundColor: colors.accentGreen,
-  },
-  sendBtnDisabled: {
-    opacity: 0.45,
   },
 });

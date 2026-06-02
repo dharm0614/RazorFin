@@ -216,7 +216,8 @@ export const chat = {
     return data;
   },
 
-  async stream(
+  /** Try SSE streaming (XHR); fall back to /chat/query if transport fails before any tokens. */
+  async send(
     payload: ChatQueryPayload,
     handlers: {
       onText: (text: string) => void;
@@ -224,95 +225,188 @@ export const chat = {
       onError: (detail: string) => void;
     }
   ): Promise<void> {
-    const token = await getStoredToken();
-    const response = await fetch(`${API_BASE_URL}/chat/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    let receivedText = false;
+    let streamFailed = false;
+
+    const wrapped = {
+      onText: (text: string) => {
+        receivedText = true;
+        handlers.onText(text);
       },
-      body: JSON.stringify({
-        question: payload.question,
-        ticker: payload.ticker,
-        context_type: payload.contextType ?? null,
-        context_data: payload.contextData ?? null,
-        conversation_history: payload.conversationHistory ?? null,
-        filing_type: payload.filingType ?? null,
-        filing_id: payload.filingId ?? null,
-      }),
-    });
-
-    if (!response.ok) {
-      let detail = `Request failed (${response.status})`;
-      try {
-        const errBody = (await response.json()) as { detail?: string };
-        if (errBody.detail) detail = errBody.detail;
-      } catch {
-        /* ignore */
-      }
-      handlers.onError(detail);
-      return;
-    }
-
-    const reader = response.body?.getReader();
-    if (!reader) {
-      handlers.onError('Streaming not supported');
-      return;
-    }
-
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const payloadLine = line.slice(6).trim();
-        if (!payloadLine || payloadLine === '[DONE]') continue;
-
-        try {
-          const data = JSON.parse(payloadLine) as {
-            text?: string;
-            type?: string;
-            detail?: string;
-            receipts?: ChatQueryResponse['receipts'];
-            chunks_retrieved?: number;
-            chunks_cited?: number;
-            credits_remaining?: number | null;
-            unlimited?: boolean;
-          };
-
-          if (data.type === 'error') {
-            handlers.onError(data.detail ?? 'Stream error');
-            continue;
-          }
-
-          if (data.type === 'done') {
-            handlers.onDone({
-              type: 'done',
-              receipts: data.receipts ?? [],
-              chunks_retrieved: data.chunks_retrieved ?? 0,
-              chunks_cited: data.chunks_cited ?? 0,
-              credits_remaining: data.credits_remaining ?? null,
-              unlimited: data.unlimited ?? false,
-            });
-            continue;
-          }
-
-          if (data.text) {
-            handlers.onText(data.text);
-          }
-        } catch {
-          /* partial JSON — wait for next chunk */
+      onDone: handlers.onDone,
+      onError: (detail: string) => {
+        if (detail.includes('429') || detail.toLowerCase().includes('credit')) {
+          handlers.onError(detail);
+          streamFailed = true;
+          return;
         }
+        streamFailed = true;
+      },
+    };
+
+    try {
+      await this.stream(payload, wrapped);
+      if (streamFailed && !receivedText) {
+        throw new Error('Stream failed');
+      }
+      if (streamFailed && receivedText) {
+        return;
+      }
+    } catch (streamingError) {
+      if (receivedText) {
+        throw streamingError;
+      }
+      if (__DEV__) {
+        console.log('Streaming failed, falling back to regular chat:', streamingError);
+      }
+      try {
+        const res = await this.query(payload);
+        const answer =
+          res.answer?.trim() ||
+          'Something went wrong. Please try again.';
+        handlers.onText(answer);
+        handlers.onDone({
+          type: 'done',
+          receipts: res.receipts ?? [],
+          chunks_retrieved: res.chunks_retrieved ?? 0,
+          chunks_cited: res.chunks_cited ?? 0,
+          credits_remaining: res.credits_remaining ?? null,
+          unlimited: res.unlimited ?? false,
+        });
+      } catch {
+        handlers.onError('Something went wrong. Please try again.');
       }
     }
+  },
+
+  stream(
+    payload: ChatQueryPayload,
+    handlers: {
+      onText: (text: string) => void;
+      onDone: (meta: ChatStreamDone) => void;
+      onError: (detail: string) => void;
+    }
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE_URL}/chat/stream`);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+
+      void getStoredToken().then((token) => {
+        if (token) {
+          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        }
+
+        let buffer = '';
+        let lastProcessedIndex = 0;
+        let doneReceived = false;
+        let streamErrored = false;
+
+        const processSseChunk = (chunk: string) => {
+          buffer += chunk;
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const payloadLine = line.slice(6).trim();
+            if (!payloadLine || payloadLine === '[DONE]') continue;
+
+            try {
+              const data = JSON.parse(payloadLine) as {
+                text?: string;
+                type?: string;
+                detail?: string;
+                receipts?: ChatQueryResponse['receipts'];
+                chunks_retrieved?: number;
+                chunks_cited?: number;
+                credits_remaining?: number | null;
+                unlimited?: boolean;
+              };
+
+              if (data.type === 'error') {
+                streamErrored = true;
+                handlers.onError(data.detail ?? 'Stream error');
+                continue;
+              }
+
+              if (data.type === 'done') {
+                doneReceived = true;
+                handlers.onDone({
+                  type: 'done',
+                  receipts: data.receipts ?? [],
+                  chunks_retrieved: data.chunks_retrieved ?? 0,
+                  chunks_cited: data.chunks_cited ?? 0,
+                  credits_remaining: data.credits_remaining ?? null,
+                  unlimited: data.unlimited ?? false,
+                });
+                continue;
+              }
+
+              if (data.text) {
+                handlers.onText(data.text);
+              }
+            } catch {
+              /* partial JSON — wait for next chunk */
+            }
+          }
+        };
+
+        xhr.onprogress = () => {
+          const newData = xhr.responseText.slice(lastProcessedIndex);
+          lastProcessedIndex = xhr.responseText.length;
+          if (newData) processSseChunk(newData);
+        };
+
+        xhr.onload = () => {
+          const trailing = xhr.responseText.slice(lastProcessedIndex);
+          if (trailing) processSseChunk(trailing);
+
+          if (xhr.status >= 200 && xhr.status < 300) {
+            if (streamErrored) {
+              reject(new Error('Stream returned error event'));
+              return;
+            }
+            if (!doneReceived) {
+              reject(new Error('Stream ended without done event'));
+              return;
+            }
+            resolve();
+            return;
+          }
+
+          let detail = `Request failed (${xhr.status})`;
+          try {
+            const errBody = JSON.parse(xhr.responseText) as { detail?: string };
+            if (errBody.detail) detail = errBody.detail;
+          } catch {
+            /* ignore */
+          }
+          if (xhr.status === 429 || detail.toLowerCase().includes('credit')) {
+            handlers.onError(detail);
+            resolve();
+            return;
+          }
+          reject(new Error(detail));
+        };
+
+        xhr.onerror = () => reject(new Error('XHR streaming failed'));
+        xhr.ontimeout = () => reject(new Error('XHR streaming timed out'));
+        xhr.timeout = 90000;
+
+        xhr.send(
+          JSON.stringify({
+            question: payload.question,
+            ticker: payload.ticker,
+            context_type: payload.contextType ?? null,
+            context_data: payload.contextData ?? null,
+            conversation_history: payload.conversationHistory ?? null,
+            filing_type: payload.filingType ?? null,
+            filing_id: payload.filingId ?? null,
+          })
+        );
+      }).catch(reject);
+    });
   },
 };
 

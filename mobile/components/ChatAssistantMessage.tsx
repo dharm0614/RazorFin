@@ -8,12 +8,19 @@ const CITE_REGEX = /\[\[CITE:([0-9a-fA-F-]{36}):([^\]]+)\]\]/g;
 
 const markdownStyles = StyleSheet.create({
   body: { color: colors.textPrimary, fontSize: 15, lineHeight: 24 },
-  heading2: {
+  heading1: {
     color: colors.textPrimary,
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '700',
     marginTop: 12,
     marginBottom: 6,
+  },
+  heading2: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 10,
+    marginBottom: 4,
   },
   heading3: {
     color: colors.textPrimary,
@@ -23,11 +30,34 @@ const markdownStyles = StyleSheet.create({
     marginBottom: 4,
   },
   strong: { color: colors.textPrimary, fontWeight: '700' },
-  bullet_list: { marginLeft: 8 },
-  ordered_list: { marginLeft: 8 },
-  list_item: { color: colors.textPrimary, marginBottom: 4 },
-  hr: { backgroundColor: colors.border, marginVertical: 12 },
+  em: { color: '#D1D5DB', fontStyle: 'italic' },
+  bullet_list: { marginLeft: 4, marginTop: 4, marginBottom: 4 },
+  ordered_list: { marginLeft: 4, marginTop: 4, marginBottom: 4 },
+  list_item: { color: colors.textPrimary, fontSize: 15, lineHeight: 24, marginBottom: 4 },
+  hr: { backgroundColor: colors.border, height: 1, marginVertical: 12 },
   paragraph: { marginTop: 0, marginBottom: 8 },
+  blockquote: {
+    backgroundColor: colors.inputBackground,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accentGreen,
+    paddingLeft: 12,
+    paddingVertical: 8,
+    marginVertical: 8,
+  },
+  code_inline: {
+    backgroundColor: colors.inputBackground,
+    color: colors.accentGreen,
+    fontSize: 13,
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  fence: {
+    backgroundColor: colors.inputBackground,
+    borderRadius: 8,
+    padding: 12,
+    marginVertical: 8,
+  },
 });
 
 type Props = {

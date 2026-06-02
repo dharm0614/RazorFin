@@ -40,6 +40,31 @@ _CITE_INLINE_PATTERN = re.compile(
 )
 
 
+_QUERY_EXPANSIONS: dict[str, str] = {
+    "earnings per share": (
+        "earnings per share EPS diluted net income per share quarterly financial results "
+        "income statement"
+    ),
+    "eps": "earnings per share EPS diluted net income per share quarterly results",
+    "revenue": "revenue net sales total revenue quarterly annual financial results",
+    "profit": "net income profit earnings operating income margin",
+    "guidance": (
+        "guidance outlook forward looking expects anticipates fiscal year management commentary"
+    ),
+    "risk": "risk factors risks uncertainties challenges material adverse",
+    "insider": (
+        "insider transactions Form 4 officer director purchase sale beneficial ownership"
+    ),
+    "pre brief": "earnings guidance management outlook quarterly results forward looking",
+    "summary": "overview highlights key results management discussion analysis",
+    "cash": "cash flow operations free cash flow capital expenditure liquidity",
+    "debt": "debt long term liabilities borrowings credit facility balance sheet",
+    "growth": "growth revenue increase year over year quarterly comparison",
+    "margin": "gross margin operating margin profit margin percentage",
+    "buyback": "share repurchase buyback common stock returned shareholders capital allocation",
+}
+
+
 @dataclass
 class PreparedChat:
     system_prompt: str
@@ -48,6 +73,7 @@ class PreparedChat:
     chunks_retrieved: int
     ticker: str
     instant_answer: Optional[str] = None
+    conversation_history: Optional[Sequence[dict[str, str]]] = None
 
 
 def build_search_query(
@@ -60,29 +86,35 @@ def build_search_query(
     t = (ticker or (context_data or {}).get("ticker") or "").upper()
     company = (context_data or {}).get("company_name") or t
 
+    expanded = question
+    for key, expansion in _QUERY_EXPANSIONS.items():
+        if key in q_lower:
+            expanded = f"{question} {expansion}"
+            break
+
     if context_type == "pre_earnings_brief" or any(p in q_lower for p in _PRE_BRIEF_PHRASES):
         return (
             f"{company} {t} pre-earnings brief management guidance risk factors "
-            f"insider activity upcoming earnings quarterly results SEC filing"
+            f"insider activity upcoming earnings quarterly results SEC filing {expanded}"
         )
 
     if context_type == "alert_detail":
         alert_type = (context_data or {}).get("alert_type") or "material change"
         return (
             f"{company} {t} {alert_type} filing change risk disclosure "
-            f"management discussion {question}"
+            f"management discussion {expanded}"
         )
 
     if context_type == "company_profile":
         return (
             f"{company} {t} SEC filing earnings health score insider activity "
-            f"recent alerts {question}"
+            f"recent alerts {expanded}"
         )
 
     if t:
-        return f"{company} {t} {question}"
+        return f"{company} {t} {expanded}"
 
-    return question
+    return expanded
 
 
 def _section_slug(section_name: Optional[str]) -> str:
@@ -138,8 +170,10 @@ def build_context_system_prompt(
     t = (ticker or (context_data or {}).get("ticker") or "this company").upper()
     ctx_json = _json_context(context_data)
 
+    from backend.app.rag.system_prompt import SYSTEM_PROMPT as _SYSTEM_PROMPT
+
     if context_type == "pre_earnings_brief":
-        return f"""You are RazorFin's financial intelligence assistant.
+        return f"""{SYSTEM_PROMPT}
 
 The subscriber is currently viewing the Pre-Earnings Brief for {t}. Here is the complete brief that was generated from their SEC filings and earnings transcripts:
 
@@ -150,12 +184,10 @@ Use this brief as your primary context when answering questions. You can also re
 When the subscriber asks about the pre brief, summarize what is in it. When they ask specific questions, answer from the brief content and the filing passages. Be specific and helpful. Never say you cannot find information about the pre brief — you have it right here.
 
 Additional filing context from SEC filings:
-{chunks_text}
-
-{CITATION_INSTRUCTIONS}"""
+{chunks_text}"""
 
     if context_type == "company_profile":
-        return f"""You are RazorFin's financial intelligence assistant.
+        return f"""{_SYSTEM_PROMPT}
 
 The subscriber is viewing the company profile for {t}. Here is the profile data including recent filing activity, alerts, insider summary, and health context:
 
@@ -164,12 +196,10 @@ The subscriber is viewing the company profile for {t}. Here is the profile data 
 Use this profile as primary context. Answer questions about the company, its filings, alerts, insider activity, and health signals using this data and the filing passages below.
 
 Additional filing context from SEC filings:
-{chunks_text}
-
-{CITATION_INSTRUCTIONS}"""
+{chunks_text}"""
 
     if context_type == "alert_detail":
-        return f"""You are RazorFin's financial intelligence assistant.
+        return f"""{_SYSTEM_PROMPT}
 
 The subscriber is viewing an alert for {t}. Here is the alert content including what changed:
 
@@ -178,35 +208,15 @@ The subscriber is viewing an alert for {t}. Here is the alert content including 
 Explain the alert, what changed, and why it matters using this alert data and the supporting filing passages below.
 
 Additional filing context from SEC filings:
-{chunks_text}
-
-{CITATION_INSTRUCTIONS}"""
+{chunks_text}"""
 
     ticker_line = f"The subscriber is asking about {t}." if t else ""
-    return f"""You are RazorFin's financial intelligence assistant specializing in SEC filings, earnings transcripts, and insider trading data.
+    return f"""{_SYSTEM_PROMPT}
 
 {ticker_line}
 
-Answer using the filing passages below. Be conversational, specific, and cite sources.
-
 Filing passages:
-{chunks_text}
-
-{CITATION_INSTRUCTIONS}"""
-
-
-def _format_history(
-    conversation_history: Optional[Sequence[dict[str, str]]],
-) -> str:
-    if not conversation_history:
-        return ""
-    lines = ["\nPrior conversation:"]
-    for turn in conversation_history[-6:]:
-        role = turn.get("role", "user")
-        content = (turn.get("content") or "").strip()
-        if content:
-            lines.append(f"{role.upper()}: {content}")
-    return "\n".join(lines) + "\n"
+{chunks_text}"""
 
 
 async def prepare_chat(
@@ -251,23 +261,20 @@ async def prepare_chat(
             filing_id=filing_id,
             source_types=source_types,
         )
-        if not chunks:
-            return PreparedChat(
-                system_prompt="",
-                user_message="",
-                chunks=[],
-                chunks_retrieved=match_count,
-                ticker=ticker_upper,
-                instant_answer=_EMPTY_ANSWER,
-            )
         passages = _chunks_to_passages_text(chunks)
-        system = f"{SYSTEM_PROMPT}\n\n{CITATION_INSTRUCTIONS}\n\nSOURCE PASSAGES:\n{passages}"
+        system = f"{SYSTEM_PROMPT}\n\nSOURCE PASSAGES:\n{passages}"
+        user_msg = (
+            _build_user_message(question, chunks)
+            if chunks
+            else f"QUESTION: {question}\n\n(No specific filing passages were retrieved — use your financial knowledge plus any context above.)"
+        )
         return PreparedChat(
             system_prompt=system,
-            user_message=_build_user_message(question, chunks),
+            user_message=user_msg,
             chunks=chunks,
             chunks_retrieved=match_count,
             ticker=ticker_upper,
+            conversation_history=conversation_history,
         )
 
     search_query = build_search_query(question, context_type, context_data, ticker_upper)
@@ -294,9 +301,8 @@ async def prepare_chat(
     system_prompt = build_context_system_prompt(
         context_type, context_data, ticker_upper, chunks_text
     )
-    history_block = _format_history(conversation_history)
     user_message = (
-        f"{history_block}\nQUESTION: {question}\n\n"
+        f"QUESTION: {question}\n\n"
         "Answer the subscriber's question using the system context above."
     )
 
@@ -306,6 +312,7 @@ async def prepare_chat(
         chunks=chunks,
         chunks_retrieved=match_count,
         ticker=ticker_upper,
+        conversation_history=conversation_history,
     )
 
 
@@ -358,6 +365,7 @@ async def stream_chat_completion(
     async for text in stream_claude(
         prepared.system_prompt,
         prepared.user_message,
+        conversation_history=prepared.conversation_history,
     ):
         yield text
 
@@ -398,6 +406,7 @@ async def run_contextual_rag_query(
     answer = await _call_claude(
         prepared.user_message,
         system_prompt=prepared.system_prompt,
+        conversation_history=prepared.conversation_history,
     )
     return await finalize_chat_answer(
         answer,

@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 VOYAGE_MODEL = os.getenv("VOYAGE_MODEL", "voyage-finance-2")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 TOP_K = 8
-MAX_TOKENS = 1000
+MAX_TOKENS = 1500
 PINECONE_FETCH_BATCH = 100
 DB_CHUNK_ID_LIMIT = 8000
 
@@ -277,30 +277,50 @@ async def _call_claude(
     user_message: str,
     *,
     system_prompt: Optional[str] = None,
+    conversation_history: Optional[Sequence[dict[str, str]]] = None,
 ) -> str:
     parts: list[str] = []
     async for text in stream_claude(
         system_prompt or SYSTEM_PROMPT,
         user_message,
+        conversation_history=conversation_history,
     ):
         parts.append(text)
     return "".join(parts)
 
 
+def build_claude_messages(
+    user_message: str,
+    conversation_history: Optional[Sequence[dict[str, str]]] = None,
+) -> list[dict[str, str]]:
+    """Build Anthropic messages array with prior turns + current user content."""
+    messages: list[dict[str, str]] = []
+    if conversation_history:
+        for turn in conversation_history:
+            role = (turn.get("role") or "").strip().lower()
+            content = (turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": user_message})
+    return messages
+
+
 async def stream_claude(
     system_prompt: str,
     user_message: str,
+    conversation_history: Optional[Sequence[dict[str, str]]] = None,
 ) -> AsyncIterator[str]:
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set")
 
     client = anthropic.AsyncAnthropic(api_key=api_key)
+    messages = build_claude_messages(user_message, conversation_history)
     async with client.messages.stream(
         model=ANTHROPIC_MODEL,
         max_tokens=MAX_TOKENS,
         system=system_prompt,
-        messages=[{"role": "user", "content": user_message}],
+        messages=messages,
     ) as stream:
         async for text in stream.text_stream:
             if text:
