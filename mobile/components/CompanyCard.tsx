@@ -92,7 +92,7 @@ export function CompanyCard({
           </PressableScale>
         ) : null}
 
-        <View style={styles.body}>
+        <View style={[styles.body, onRemove && styles.bodyWithRemove]}>
           <View style={styles.topRow}>
             <View style={styles.left}>
               <Text style={styles.ticker}>{item.ticker}</Text>
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
   removeBtn: {
     position: 'absolute',
     top: spacing.sm,
-    right: spacing['2xl'] + spacing.sm,
+    left: spacing.sm,
     zIndex: 2,
     width: 24,
     height: 24,
@@ -183,6 +183,9 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingRight: spacing.xl,
+  },
+  bodyWithRemove: {
+    paddingLeft: spacing.xl,
   },
   topRow: {
     flexDirection: 'row',

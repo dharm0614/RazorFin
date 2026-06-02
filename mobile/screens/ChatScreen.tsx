@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -49,10 +50,17 @@ export function ChatScreen({ route }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
+  const listRef = useRef<FlatList<Message>>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState(initialQuestion ?? '');
   const [loading, setLoading] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
+
+  const scrollToBottom = () => {
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    });
+  };
 
   useEffect(() => {
     if (autoFocus) {
@@ -61,7 +69,15 @@ export function ChatScreen({ route }: Props) {
     }
   }, [autoFocus]);
 
+  useEffect(() => {
+    if (messages.length > 0 || loading) {
+      const t = setTimeout(scrollToBottom, 80);
+      return () => clearTimeout(t);
+    }
+  }, [messages, loading]);
+
   const performSend = async (q: string) => {
+    Keyboard.dismiss();
     void hapticMedium();
     setInput('');
     const userMsg: Message = { id: Date.now().toString(), role: 'user', text: q };
@@ -89,6 +105,7 @@ export function ChatScreen({ route }: Props) {
       ]);
     } finally {
       setLoading(false);
+      Keyboard.dismiss();
     }
   };
 
@@ -143,11 +160,17 @@ export function ChatScreen({ route }: Props) {
           </View>
         ) : null}
         <FlatList
+          ref={listRef}
           data={messages}
           keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onContentSizeChange={scrollToBottom}
+          onLayout={scrollToBottom}
           contentContainerStyle={{
             padding: spacing.md,
             paddingBottom: spacing.base,
+            flexGrow: 1,
           }}
           renderItem={({ item }) => (
             <Animated.View entering={FadeInUp.duration(280).springify()}>

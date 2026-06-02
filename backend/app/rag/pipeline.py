@@ -124,8 +124,9 @@ async def _query_pinecone(
     filing_id: Optional[str] = None,
 ) -> list[Any]:
     index = get_index()
+    ticker_upper = ticker.upper()
     filters: dict[str, Any] = {
-        "ticker": {"$eq": ticker},
+        "ticker": {"$eq": ticker_upper},
         "source_type": {"$in": source_types},
     }
     if filing_type:
@@ -197,22 +198,72 @@ async def run_rag_query(
 
     question_vector = await embed_question(question)
 
+    ticker_upper = ticker.upper()
     if use_cache and not filing_id:
-        cached = await get_cached_response(question_vector, ticker)
+        cached = await get_cached_response(question_vector, ticker_upper)
         if cached is not None:
-            return cached
+            answer = str(cached.get("answer", "")).lower()
+            if (
+                "no passages were provided" in answer
+                or "share the specific sec" in answer
+                or "please share" in answer
+            ):
+                cached = None
+            else:
+                return cached
 
     matches = await _query_pinecone(
         question_vector, ticker, filing_type, resolved_sources, filing_id=filing_id
     )
+    if not matches and ticker and not filing_id:
+        index = get_index()
+        result = await asyncio.to_thread(
+            index.query,
+            vector=question_vector,
+            top_k=TOP_K,
+            include_metadata=True,
+            filter={"ticker": {"$eq": ticker_upper}},
+        )
+        matches = list(result.matches or [])
+        logger.info(
+            "Pinecone broad ticker retry for %s returned %s matches",
+            ticker,
+            len(matches),
+        )
+
     chunk_ids: list[UUID] = []
     for match in matches:
         try:
             chunk_ids.append(UUID(match.id))
         except ValueError:
-            logger.warning("Pinecone match id is not a valid UUID: %s", match.id)
+            meta_id = (match.metadata or {}).get("chunk_id")
+            if meta_id:
+                try:
+                    chunk_ids.append(UUID(str(meta_id)))
+                except ValueError:
+                    logger.warning("Invalid chunk id in metadata: %s", meta_id)
+            else:
+                logger.warning("Pinecone match id is not a valid UUID: %s", match.id)
 
     chunks = await _fetch_chunks(chunk_ids)
+
+    if not chunks:
+        answer = (
+            "Based on the filings available in our database, I cannot find specific "
+            "information about that. Try asking about a specific company or filing period."
+        )
+        result = {
+            "answer": answer,
+            "receipts": [],
+            "chunks_retrieved": len(matches),
+            "chunks_cited": 0,
+            "ticker": ticker,
+            "question": question,
+            "source_types": resolved_sources,
+            "from_cache": False,
+        }
+        return result
+
     user_message = _build_user_message(question, chunks)
     answer = await _call_claude(user_message)
 
@@ -230,6 +281,6 @@ async def run_rag_query(
         "from_cache": False,
     }
 
-    await cache_response(question, question_vector, ticker, result)
+    await cache_response(question, question_vector, ticker_upper, result)
 
     return result

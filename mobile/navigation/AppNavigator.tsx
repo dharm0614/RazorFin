@@ -296,6 +296,17 @@ function AuthenticatedNavigator() {
           component={EarningsCalendarScreen}
           options={{ presentation: 'modal', headerShown: false }}
         />
+        <RootStack.Screen
+          name="EarningsBrief"
+          component={EarningsBriefScreen}
+          options={{
+            headerShown: true,
+            title: 'Earnings Brief',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.accentGreen,
+            headerTitleStyle: { fontWeight: '600', color: colors.textPrimary },
+          }}
+        />
       </RootStack.Navigator>
     </TrialProvider>
   );

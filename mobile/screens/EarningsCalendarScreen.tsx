@@ -60,13 +60,7 @@ export function EarningsCalendarScreen({ navigation }: Props) {
                 key={row.ticker}
                 style={styles.row}
                 onPress={() =>
-                  navigation.navigate('Main', {
-                    screen: 'Home',
-                    params: {
-                      screen: 'EarningsBrief',
-                      params: { ticker: row.ticker },
-                    },
-                  })
+                  navigation.navigate('EarningsBrief', { ticker: row.ticker })
                 }
               >
                 <View>

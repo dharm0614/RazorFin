@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutAnimation,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ChevronDown } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft } from 'lucide-react-native';
 
 import { companies } from '../api/client';
 import type { EarningsBrief, EarningsBriefSection, Receipt } from '../api/types';
@@ -20,9 +20,12 @@ import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, spacing, typography } from '../constants/theme';
-import type { HomeStackParamList } from '../navigation/types';
+import { navigationRef } from '../navigation/navigationRef';
+import type { HomeStackParamList, RootStackParamList } from '../navigation/types';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'EarningsBrief'>;
+type Props =
+  | NativeStackScreenProps<HomeStackParamList, 'EarningsBrief'>
+  | NativeStackScreenProps<RootStackParamList, 'EarningsBrief'>;
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -93,11 +96,39 @@ function SectionCard({
   );
 }
 
-export function EarningsBriefScreen({ route }: Props) {
+export function EarningsBriefScreen({ route, navigation }: Props) {
   const { ticker } = route.params;
   const [brief, setBrief] = useState<EarningsBrief | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
+
+  const goBack = useCallback(() => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+      return;
+    }
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('Main', {
+        screen: 'Home',
+        params: { screen: 'CompanyProfile', params: { ticker } },
+      });
+    }
+  }, [navigation, ticker]);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerLeft: () => (
+        <PressableScale
+          onPress={goBack}
+          style={styles.backBtn}
+          enableHaptic={false}
+        >
+          <ChevronLeft size={22} color={colors.accentGreen} />
+          <Text style={styles.backLabel}>Back</Text>
+        </PressableScale>
+      ),
+    });
+  }, [navigation, goBack]);
 
   useEffect(() => {
     (async () => {
@@ -186,6 +217,17 @@ export function EarningsBriefScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: spacing.sm,
+    marginLeft: Platform.OS === 'ios' ? -8 : 0,
+  },
+  backLabel: {
+    fontSize: 17,
+    color: colors.accentGreen,
+    marginLeft: -2,
+  },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: {
     flex: 1,

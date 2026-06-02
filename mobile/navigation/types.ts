@@ -60,4 +60,5 @@ export type RootStackParamList = {
   Settings: undefined;
   Archive: undefined;
   EarningsCalendar: undefined;
+  EarningsBrief: { ticker: string };
 };
