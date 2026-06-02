@@ -329,7 +329,7 @@ async def _add_company_impl(
     user: User,
     db: AsyncSession,
 ) -> AddCompanyResponse:
-    ticker = body.ticker.strip().upper()
+    ticker = ticker_raw.strip().upper()
     company = await db.scalar(
         select(Company).where(func.upper(Company.ticker) == ticker)
     )
