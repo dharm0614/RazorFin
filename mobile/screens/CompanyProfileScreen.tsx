@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { companies, watchlist as watchlistApi } from '../api/client';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
@@ -44,6 +45,7 @@ type Props =
 
 export function CompanyProfileScreen({ route, navigation }: Props) {
   const { ticker, fromScreen } = route.params;
+  const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,6 +75,12 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
     navigation.setOptions({
       headerBackTitleVisible: false,
       headerBackTitle: backLabel,
+      headerBackButtonDisplayMode: 'minimal',
+      headerRightContainerStyle: {
+        paddingRight: Math.max(insets.right, 16),
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       headerRight: () => (
         <View style={styles.headerRightWrap}>
           <TouchableOpacity
@@ -106,7 +114,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
         </View>
       ),
     });
-  }, [navigation, onWatchlist, ticker, show, fromScreen]);
+  }, [navigation, onWatchlist, ticker, show, fromScreen, insets.right]);
 
   const openAlert = (alertId: string) => {
     navigation.navigate('AlertDetail', { alertId, ticker });
@@ -629,7 +637,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
+    minWidth: 40,
+    minHeight: 40,
   },
   bookmarkBtn: {
     width: 40,

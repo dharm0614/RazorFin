@@ -70,6 +70,7 @@ const stackScreenOptions = {
   /** iOS: chevron only — never show internal route names (e.g. AlertsMain). */
   headerBackTitleVisible: false,
   headerBackTitle: 'Back',
+  headerBackButtonDisplayMode: 'minimal' as const,
 };
 
 const homeStackScreenOptions = {
@@ -105,7 +106,7 @@ function HomeNavigator() {
       <HomeStack.Screen
         name="Chat"
         component={ChatScreen}
-        options={{ title: 'Ask AI', headerBackTitle: 'Home' }}
+        options={{ title: 'Ask AI', headerShown: false }}
       />
       <HomeStack.Screen
         name="EarningsBrief"
@@ -136,7 +137,11 @@ function AlertsNavigator() {
         options={{ title: 'Company', headerBackTitleVisible: false }}
       />
       <AlertsStack.Screen name="FilingDetail" component={FilingDetailScreen} options={{ headerShown: false }} />
-      <AlertsStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
+      <AlertsStack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={{ title: 'Ask AI', headerShown: false }}
+      />
     </AlertsStack.Navigator>
   );
 }
@@ -160,7 +165,11 @@ function SearchNavigator() {
         component={FilingDetailScreen}
         options={{ headerShown: false }}
       />
-      <SearchStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
+      <SearchStack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={{ title: 'Ask AI', headerShown: false }}
+      />
     </SearchStack.Navigator>
   );
 }
@@ -173,7 +182,11 @@ function ChatNavigator() {
         component={ChatHubScreen}
         options={{ title: 'Chat', headerShown: false }}
       />
-      <ChatStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Ask AI' }} />
+      <ChatStack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={{ title: 'Ask AI', headerShown: false }}
+      />
     </ChatStack.Navigator>
   );
 }
@@ -199,7 +212,7 @@ function MainTabsNavigator() {
     <Tab.Navigator
       initialRouteName={initialRouteName}
       tabBar={(props) => <CustomTabBar {...props} unreadAlerts={unreadAlerts} />}
-      screenOptions={{ headerShown: false }}
+      screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true }}
     >
       <Tab.Screen
         name="Home"
@@ -327,11 +340,8 @@ function AuthenticatedNavigator() {
           component={ChatScreen}
           options={{
             presentation: 'modal',
-            headerShown: true,
+            headerShown: false,
             title: 'Ask AI',
-            headerStyle: { backgroundColor: colors.background },
-            headerTintColor: colors.accentGreen,
-            headerTitleStyle: { fontWeight: '600', color: colors.textPrimary },
           }}
         />
       </RootStack.Navigator>

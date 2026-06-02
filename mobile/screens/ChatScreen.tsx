@@ -4,7 +4,6 @@ import {
   Keyboard,
   KeyboardEvent,
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
 import type { Receipt } from '../api/types';
@@ -429,6 +428,7 @@ export function ChatScreen({ route, navigation }: Props) {
           onBlur={() => setIsFocused(false)}
           returnKeyType="done"
           blurOnSubmit={false}
+          enablesReturnKeyAutomatically={false}
           onSubmitEditing={() => {
             if (inputText.trim() && !isLoading) trySend();
           }}
