@@ -1,0 +1,115 @@
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Markdown from 'react-native-markdown-display';
+
+import { colors } from '../constants/theme';
+
+const CITE_REGEX = /\[\[CITE:([0-9a-fA-F-]{36}):([^\]]+)\]\]/g;
+
+const markdownStyles = StyleSheet.create({
+  body: { color: colors.textPrimary, fontSize: 15, lineHeight: 24 },
+  heading2: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '700',
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  heading3: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  strong: { color: colors.textPrimary, fontWeight: '700' },
+  bullet_list: { marginLeft: 8 },
+  ordered_list: { marginLeft: 8 },
+  list_item: { color: colors.textPrimary, marginBottom: 4 },
+  hr: { backgroundColor: colors.border, marginVertical: 12 },
+  paragraph: { marginTop: 0, marginBottom: 8 },
+});
+
+type Props = {
+  text: string;
+  onOpenFiling: (filingId: string, sectionName: string) => void;
+};
+
+function formatSectionLabel(section: string): string {
+  return section.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
+  if (!text.trim()) {
+    return null;
+  }
+
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  const regex = new RegExp(CITE_REGEX.source, CITE_REGEX.flags);
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      const segment = text.slice(lastIndex, match.index);
+      if (segment.trim()) {
+        nodes.push(
+          <Markdown key={`md-${key++}`} style={markdownStyles}>
+            {segment}
+          </Markdown>
+        );
+      }
+    }
+    const filingId = match[1];
+    const sectionName = match[2];
+    nodes.push(
+      <TouchableOpacity
+        key={`cite-${key++}`}
+        onPress={() => onOpenFiling(filingId, sectionName)}
+        style={styles.citeChip}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.citeChipText}>{formatSectionLabel(sectionName)}</Text>
+      </TouchableOpacity>
+    );
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    const tail = text.slice(lastIndex);
+    if (tail.trim()) {
+      nodes.push(
+        <Markdown key={`md-${key++}`} style={markdownStyles}>
+          {tail}
+        </Markdown>
+      );
+    }
+  }
+
+  return <View style={styles.wrap}>{nodes}</View>;
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    flex: 1,
+  },
+  citeChip: {
+    backgroundColor: 'rgba(0, 210, 106, 0.15)',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: colors.accentGreen,
+    marginHorizontal: 2,
+    marginVertical: 2,
+  },
+  citeChipText: {
+    color: colors.accentGreen,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+});

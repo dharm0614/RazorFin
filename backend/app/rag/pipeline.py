@@ -7,7 +7,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any, AsyncIterator, Optional, Sequence
 from uuid import UUID
 
 import anthropic
@@ -278,22 +278,33 @@ async def _call_claude(
     *,
     system_prompt: Optional[str] = None,
 ) -> str:
+    parts: list[str] = []
+    async for text in stream_claude(
+        system_prompt or SYSTEM_PROMPT,
+        user_message,
+    ):
+        parts.append(text)
+    return "".join(parts)
+
+
+async def stream_claude(
+    system_prompt: str,
+    user_message: str,
+) -> AsyncIterator[str]:
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set")
 
     client = anthropic.AsyncAnthropic(api_key=api_key)
-    response = await client.messages.create(
+    async with client.messages.stream(
         model=ANTHROPIC_MODEL,
         max_tokens=MAX_TOKENS,
-        system=system_prompt or SYSTEM_PROMPT,
+        system=system_prompt,
         messages=[{"role": "user", "content": user_message}],
-    )
-    parts: list[str] = []
-    for block in response.content:
-        if block.type == "text":
-            parts.append(block.text)
-    return "".join(parts)
+    ) as stream:
+        async for text in stream.text_stream:
+            if text:
+                yield text
 
 
 def _is_stale_cached_answer(answer: str) -> bool:

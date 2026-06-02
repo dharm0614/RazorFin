@@ -189,6 +189,15 @@ export type ChatQueryPayload = {
   filingId?: string | null;
 };
 
+export type ChatStreamDone = {
+  type: 'done';
+  receipts: ChatQueryResponse['receipts'];
+  chunks_retrieved: number;
+  chunks_cited: number;
+  credits_remaining: number | null;
+  unlimited: boolean;
+};
+
 export const chat = {
   async query(payload: ChatQueryPayload): Promise<ChatQueryResponse> {
     const { data } = await api.post<ChatQueryResponse>(
@@ -205,6 +214,105 @@ export const chat = {
       { timeout: 90000 }
     );
     return data;
+  },
+
+  async stream(
+    payload: ChatQueryPayload,
+    handlers: {
+      onText: (text: string) => void;
+      onDone: (meta: ChatStreamDone) => void;
+      onError: (detail: string) => void;
+    }
+  ): Promise<void> {
+    const token = await getStoredToken();
+    const response = await fetch(`${API_BASE_URL}/chat/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        question: payload.question,
+        ticker: payload.ticker,
+        context_type: payload.contextType ?? null,
+        context_data: payload.contextData ?? null,
+        conversation_history: payload.conversationHistory ?? null,
+        filing_type: payload.filingType ?? null,
+        filing_id: payload.filingId ?? null,
+      }),
+    });
+
+    if (!response.ok) {
+      let detail = `Request failed (${response.status})`;
+      try {
+        const errBody = (await response.json()) as { detail?: string };
+        if (errBody.detail) detail = errBody.detail;
+      } catch {
+        /* ignore */
+      }
+      handlers.onError(detail);
+      return;
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) {
+      handlers.onError('Streaming not supported');
+      return;
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const payloadLine = line.slice(6).trim();
+        if (!payloadLine || payloadLine === '[DONE]') continue;
+
+        try {
+          const data = JSON.parse(payloadLine) as {
+            text?: string;
+            type?: string;
+            detail?: string;
+            receipts?: ChatQueryResponse['receipts'];
+            chunks_retrieved?: number;
+            chunks_cited?: number;
+            credits_remaining?: number | null;
+            unlimited?: boolean;
+          };
+
+          if (data.type === 'error') {
+            handlers.onError(data.detail ?? 'Stream error');
+            continue;
+          }
+
+          if (data.type === 'done') {
+            handlers.onDone({
+              type: 'done',
+              receipts: data.receipts ?? [],
+              chunks_retrieved: data.chunks_retrieved ?? 0,
+              chunks_cited: data.chunks_cited ?? 0,
+              credits_remaining: data.credits_remaining ?? null,
+              unlimited: data.unlimited ?? false,
+            });
+            continue;
+          }
+
+          if (data.text) {
+            handlers.onText(data.text);
+          }
+        } catch {
+          /* partial JSON — wait for next chunk */
+        }
+      }
+    }
   },
 };
 

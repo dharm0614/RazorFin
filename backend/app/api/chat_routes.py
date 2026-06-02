@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 import traceback
 from datetime import datetime, timezone
-from typing import Any, Optional
-from uuid import UUID
-
+from typing import Any, AsyncIterator, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,12 @@ from backend.app.auth import get_active_subscriber
 from backend.app.credits_service import deduct_credit, get_or_create_credits, get_user_plan_type
 from backend.app.database import get_db
 from backend.app.models import Company, User
-from backend.app.rag.context_chat import run_contextual_rag_query
+from backend.app.rag.context_chat import (
+    finalize_chat_answer,
+    prepare_chat,
+    run_contextual_rag_query,
+    stream_chat_completion,
+)
 from backend.services.analytics import log_query_event
 
 logger = logging.getLogger(__name__)
@@ -73,13 +78,7 @@ def _source_type_label(source_types: Optional[list[str]]) -> str:
     return ",".join(source_types)
 
 
-@router.post("/query", response_model=ChatQueryResponse)
-async def chat_query(
-    body: ChatQueryRequest,
-    background_tasks: BackgroundTasks,
-    user: User = Depends(get_active_subscriber),
-    db: AsyncSession = Depends(get_db),
-) -> ChatQueryResponse:
+def _resolve_ticker(body: ChatQueryRequest) -> str:
     ticker_raw = (body.ticker or "").strip().upper()
     if not ticker_raw and body.context_data:
         ticker_raw = str(body.context_data.get("ticker") or "").strip().upper()
@@ -88,9 +87,21 @@ async def chat_query(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ticker is required",
         )
+    return ticker_raw
 
+
+def _history_payload(
+    body: ChatQueryRequest,
+) -> Optional[list[dict[str, str]]]:
+    if not body.conversation_history:
+        return None
+    return [{"role": t.role, "content": t.content} for t in body.conversation_history]
+
+
+async def _charge_query_credit(
+    db: AsyncSession, user: User
+) -> tuple[Optional[int], bool]:
     plan = await get_user_plan_type(db, user.id)
-
     if plan != "platinum":
         credit = await get_or_create_credits(db, user.id)
         if credit.credits_remaining <= 0:
@@ -98,23 +109,25 @@ async def chat_query(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Credits exhausted. Upgrade to Platinum for unlimited queries.",
             )
-
-    credits_remaining: Optional[int] = None
-    unlimited = plan == "platinum"
-
-    if plan != "platinum":
         credit = await deduct_credit(db, user.id)
-        credits_remaining = credit.credits_remaining
         await db.commit()
-    else:
-        await db.commit()
+        return credit.credits_remaining, False
+    await db.commit()
+    return None, True
 
+
+@router.post("/query", response_model=ChatQueryResponse)
+async def chat_query(
+    body: ChatQueryRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_active_subscriber),
+    db: AsyncSession = Depends(get_db),
+) -> ChatQueryResponse:
+    ticker_raw = _resolve_ticker(body)
+    credits_remaining, unlimited = await _charge_query_credit(db, user)
     days_before = await _days_before_earnings(db, ticker_raw)
     source_type = _source_type_label(body.source_types)
-
-    history = None
-    if body.conversation_history:
-        history = [{"role": t.role, "content": t.content} for t in body.conversation_history]
+    history = _history_payload(body)
 
     start = time.perf_counter()
     try:
@@ -174,4 +187,100 @@ async def chat_query(
         credits_remaining=credits_remaining,
         unlimited=unlimited,
         days_before_earnings=days_before,
+    )
+
+
+@router.post("/stream")
+async def chat_stream(
+    body: ChatQueryRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_active_subscriber),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    ticker_raw = _resolve_ticker(body)
+    credits_remaining, unlimited = await _charge_query_credit(db, user)
+    days_before = await _days_before_earnings(db, ticker_raw)
+    source_type = _source_type_label(body.source_types)
+    history = _history_payload(body)
+
+    start = time.perf_counter()
+
+    try:
+        prepared = await prepare_chat(
+            question=body.question,
+            ticker=ticker_raw,
+            context_type=body.context_type,
+            context_data=body.context_data,
+            conversation_history=history,
+            filing_type=body.filing_type,
+            filing_id=body.filing_id,
+            source_types=body.source_types,
+        )
+    except Exception as exc:
+        logger.error(
+            "chat/stream prepare failed user=%s ticker=%s\n%s",
+            user.id,
+            ticker_raw,
+            traceback.format_exc(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Chat prepare failed: {type(exc).__name__}",
+        ) from exc
+
+    async def event_generator() -> AsyncIterator[str]:
+        answer_parts: list[str] = []
+        try:
+            async for text in stream_chat_completion(prepared):
+                answer_parts.append(text)
+                yield f"data: {json.dumps({'text': text})}\n\n"
+
+            full_answer = "".join(answer_parts)
+            result = await finalize_chat_answer(
+                full_answer,
+                prepared.chunks,
+                prepared.chunks_retrieved,
+                prepared.ticker,
+                body.question,
+            )
+            done_payload = {
+                "type": "done",
+                "receipts": result.get("receipts", []),
+                "chunks_retrieved": result.get("chunks_retrieved", 0),
+                "chunks_cited": result.get("chunks_cited", 0),
+                "credits_remaining": credits_remaining,
+                "unlimited": unlimited,
+            }
+            yield f"data: {json.dumps(done_payload)}\n\n"
+            yield "data: [DONE]\n\n"
+
+            response_time_ms = int((time.perf_counter() - start) * 1000)
+            background_tasks.add_task(
+                log_query_event,
+                str(user.id),
+                ticker_raw,
+                body.question,
+                days_before,
+                body.filing_type,
+                source_type,
+                response_time_ms,
+            )
+        except Exception as exc:
+            logger.error(
+                "chat/stream generate failed user=%s ticker=%s\n%s",
+                user.id,
+                ticker_raw,
+                traceback.format_exc(),
+            )
+            yield f"data: {json.dumps({'type': 'error', 'detail': type(exc).__name__})}\n\n"
+            yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

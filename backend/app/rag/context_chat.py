@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Optional, Sequence
+import re
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Optional, Sequence
 from uuid import UUID
 
 from backend.app.models import Chunk
+from backend.app.rag.citation_prompt import CITATION_INSTRUCTIONS
 from backend.app.rag.pipeline import (
     _EMPTY_ANSWER,
     _build_user_message,
@@ -15,6 +18,7 @@ from backend.app.rag.pipeline import (
     _parse_cited_chunk_ids,
     embed_question,
     retrieve_relevant_chunks,
+    stream_claude,
 )
 from backend.app.rag.receipts import build_receipts
 
@@ -29,6 +33,22 @@ _PRE_BRIEF_PHRASES = (
     "the brief",
 )
 
+_CITE_INLINE_PATTERN = re.compile(
+    r"\[\[CITE:([0-9a-fA-F\-]{36}):([^\]]+)\]\]"
+    r"|\[CITE:([0-9a-fA-F\-]{36})\]"
+    r"|CITE:([0-9a-fA-F\-]{36})",
+)
+
+
+@dataclass
+class PreparedChat:
+    system_prompt: str
+    user_message: str
+    chunks: list[Chunk]
+    chunks_retrieved: int
+    ticker: str
+    instant_answer: Optional[str] = None
+
 
 def build_search_query(
     question: str,
@@ -36,7 +56,6 @@ def build_search_query(
     context_data: Optional[dict[str, Any]],
     ticker: Optional[str],
 ) -> str:
-    """Turn vague UI language into filing-friendly search text for embeddings."""
     q_lower = question.lower().strip()
     t = (ticker or (context_data or {}).get("ticker") or "").upper()
     company = (context_data or {}).get("company_name") or t
@@ -66,14 +85,42 @@ def build_search_query(
     return question
 
 
+def _section_slug(section_name: Optional[str]) -> str:
+    if not section_name:
+        return "general"
+    return re.sub(r"[^a-z0-9]+", "_", section_name.lower()).strip("_") or "general"
+
+
+def _chunk_passage_line(chunk: Chunk) -> str:
+    section_slug = _section_slug(chunk.section_name)
+    if chunk.filing_id:
+        fid = str(chunk.filing_id)
+        return (
+            f"PASSAGE | filing_id={fid} | section={section_slug} | "
+            f"label={chunk.section_name or section_slug}\n"
+            f"Cite as: [[CITE:{fid}:{section_slug}]]\n"
+            f"{chunk.raw_text or ''}"
+        )
+    if chunk.transcript_id:
+        tid = str(chunk.transcript_id)
+        return (
+            f"PASSAGE | transcript_id={tid} | section={section_slug} | "
+            f"label={chunk.section_name or section_slug}\n"
+            f"Cite as: [[CITE:{tid}:{section_slug}]]\n"
+            f"{chunk.raw_text or ''}"
+        )
+    cid = str(chunk.id)
+    return (
+        f"PASSAGE | chunk_id={cid} | section={section_slug}\n"
+        f"Cite as: [[CITE:{cid}:{section_slug}]]\n"
+        f"{chunk.raw_text or ''}"
+    )
+
+
 def _chunks_to_passages_text(chunks: list[Chunk]) -> str:
     if not chunks:
         return "(No additional filing passages retrieved.)"
-    parts = []
-    for chunk in chunks:
-        header = chunk.section_name or chunk.source_type or "filing"
-        parts.append(f"[{header}]\n{chunk.raw_text or ''}")
-    return "\n\n---\n\n".join(parts)
+    return "\n\n---\n\n".join(_chunk_passage_line(c) for c in chunks)
 
 
 def _json_context(data: Optional[dict[str, Any]]) -> str:
@@ -105,7 +152,7 @@ When the subscriber asks about the pre brief, summarize what is in it. When they
 Additional filing context from SEC filings:
 {chunks_text}
 
-Cite filing passages with [CITE:chunk_id] when using them. Sources are from public SEC filings. This is not investment advice."""
+{CITATION_INSTRUCTIONS}"""
 
     if context_type == "company_profile":
         return f"""You are RazorFin's financial intelligence assistant.
@@ -119,7 +166,7 @@ Use this profile as primary context. Answer questions about the company, its fil
 Additional filing context from SEC filings:
 {chunks_text}
 
-Cite filing passages with [CITE:chunk_id] when using them. Sources are from public SEC filings. This is not investment advice."""
+{CITATION_INSTRUCTIONS}"""
 
     if context_type == "alert_detail":
         return f"""You are RazorFin's financial intelligence assistant.
@@ -133,7 +180,7 @@ Explain the alert, what changed, and why it matters using this alert data and th
 Additional filing context from SEC filings:
 {chunks_text}
 
-Cite filing passages with [CITE:chunk_id] when using them. Sources are from public SEC filings. This is not investment advice."""
+{CITATION_INSTRUCTIONS}"""
 
     ticker_line = f"The subscriber is asking about {t}." if t else ""
     return f"""You are RazorFin's financial intelligence assistant specializing in SEC filings, earnings transcripts, and insider trading data.
@@ -145,7 +192,7 @@ Answer using the filing passages below. Be conversational, specific, and cite so
 Filing passages:
 {chunks_text}
 
-Cite filing passages with [CITE:chunk_id] when using them. Sources are from public SEC filings. This is not investment advice."""
+{CITATION_INSTRUCTIONS}"""
 
 
 def _format_history(
@@ -162,9 +209,8 @@ def _format_history(
     return "\n".join(lines) + "\n"
 
 
-async def run_contextual_rag_query(
+async def prepare_chat(
     question: str,
-    user_id: UUID,
     ticker: Optional[str] = None,
     context_type: Optional[str] = None,
     context_data: Optional[dict[str, Any]] = None,
@@ -172,38 +218,59 @@ async def run_contextual_rag_query(
     filing_type: Optional[str] = None,
     filing_id: Optional[str] = None,
     source_types: Optional[Sequence[str]] = None,
-) -> dict[str, Any]:
-    """Context-aware RAG: inject screen data, smart Pinecone query, Claude response."""
-    from backend.app.rag.pipeline import run_rag_query
+) -> PreparedChat:
+    """Build prompts and retrieval context for chat (streaming or batch)."""
+    from backend.app.rag.pipeline import SYSTEM_PROMPT
 
     screen_context_types = {"pre_earnings_brief", "company_profile", "alert_detail"}
     has_screen_context = bool(
         context_data and context_type in screen_context_types
     )
 
+    ticker_upper = (ticker or "").upper() if ticker else ""
+
     if not has_screen_context:
-        if not ticker:
-            return {
-                "answer": "Please select a company to ask about, or open a company screen first.",
-                "receipts": [],
-                "chunks_retrieved": 0,
-                "chunks_cited": 0,
-                "ticker": "",
-                "question": question,
-                "from_cache": False,
-            }
-        return await run_rag_query(
-            question=question,
-            ticker=ticker,
-            user_id=user_id,
+        if not ticker_upper:
+            return PreparedChat(
+                system_prompt="",
+                user_message="",
+                chunks=[],
+                chunks_retrieved=0,
+                ticker="",
+                instant_answer=(
+                    "Please select a company to ask about, or open a company screen first."
+                ),
+            )
+        # General RAG path — use standard pipeline messages
+        search_query = build_search_query(question, "general", None, ticker_upper)
+        question_vector = await embed_question(search_query)
+        chunks, match_count = await retrieve_relevant_chunks(
+            question_vector,
+            ticker_upper,
             filing_type=filing_type,
             filing_id=filing_id,
             source_types=source_types,
         )
+        if not chunks:
+            return PreparedChat(
+                system_prompt="",
+                user_message="",
+                chunks=[],
+                chunks_retrieved=match_count,
+                ticker=ticker_upper,
+                instant_answer=_EMPTY_ANSWER,
+            )
+        passages = _chunks_to_passages_text(chunks)
+        system = f"{SYSTEM_PROMPT}\n\n{CITATION_INSTRUCTIONS}\n\nSOURCE PASSAGES:\n{passages}"
+        return PreparedChat(
+            system_prompt=system,
+            user_message=_build_user_message(question, chunks),
+            chunks=chunks,
+            chunks_retrieved=match_count,
+            ticker=ticker_upper,
+        )
 
-    ticker_upper = ticker.upper() if ticker else None
     search_query = build_search_query(question, context_type, context_data, ticker_upper)
-
     chunks: list[Chunk] = []
     match_count = 0
 
@@ -223,40 +290,119 @@ async def run_contextual_rag_query(
                 ticker_upper,
             )
 
-    if not chunks and not has_screen_context:
-        return {
-            "answer": _EMPTY_ANSWER,
-            "receipts": [],
-            "chunks_retrieved": match_count,
-            "chunks_cited": 0,
-            "ticker": ticker_upper or "",
-            "question": question,
-            "from_cache": False,
-        }
+    chunks_text = _chunks_to_passages_text(chunks)
+    system_prompt = build_context_system_prompt(
+        context_type, context_data, ticker_upper, chunks_text
+    )
+    history_block = _format_history(conversation_history)
+    user_message = (
+        f"{history_block}\nQUESTION: {question}\n\n"
+        "Answer the subscriber's question using the system context above."
+    )
 
-    if has_screen_context or context_type:
-        chunks_text = _chunks_to_passages_text(chunks)
-        system_prompt = build_context_system_prompt(
-            context_type, context_data, ticker_upper, chunks_text
-        )
-        history_block = _format_history(conversation_history)
-        user_message = (
-            f"{history_block}\nQUESTION: {question}\n\n"
-            "Answer the subscriber's question using the system context above."
-        )
-        answer = await _call_claude(user_message, system_prompt=system_prompt)
-    else:
-        answer = await _call_claude(_build_user_message(question, chunks))
+    return PreparedChat(
+        system_prompt=system_prompt,
+        user_message=user_message,
+        chunks=chunks,
+        chunks_retrieved=match_count,
+        ticker=ticker_upper,
+    )
 
-    cited_ids = _parse_cited_chunk_ids(answer)
+
+def parse_cited_ids_from_answer(answer: str) -> list[UUID]:
+    """Extract chunk or filing UUIDs cited in the answer."""
+    seen: set[str] = set()
+    ids: list[UUID] = []
+    for match in _CITE_INLINE_PATTERN.finditer(answer):
+        for raw in (match.group(1), match.group(3), match.group(4)):
+            if not raw or raw in seen:
+                continue
+            try:
+                UUID(raw)
+            except ValueError:
+                continue
+            seen.add(raw)
+            ids.append(UUID(raw))
+    for cid in _parse_cited_chunk_ids(answer):
+        if cid not in ids:
+            ids.append(cid)
+    return ids
+
+
+async def finalize_chat_answer(
+    answer: str,
+    chunks: list[Chunk],
+    match_count: int,
+    ticker: str,
+    question: str,
+) -> dict[str, Any]:
+    cited_ids = parse_cited_ids_from_answer(answer)
     receipts = await build_receipts(cited_ids, chunks, answer)
-
     return {
         "answer": answer,
         "receipts": receipts,
         "chunks_retrieved": match_count,
         "chunks_cited": len(cited_ids),
-        "ticker": ticker_upper or "",
+        "ticker": ticker,
         "question": question,
         "from_cache": False,
     }
+
+
+async def stream_chat_completion(
+    prepared: PreparedChat,
+) -> AsyncIterator[str]:
+    if prepared.instant_answer:
+        yield prepared.instant_answer
+        return
+    async for text in stream_claude(
+        prepared.system_prompt,
+        prepared.user_message,
+    ):
+        yield text
+
+
+async def run_contextual_rag_query(
+    question: str,
+    user_id: UUID,
+    ticker: Optional[str] = None,
+    context_type: Optional[str] = None,
+    context_data: Optional[dict[str, Any]] = None,
+    conversation_history: Optional[Sequence[dict[str, str]]] = None,
+    filing_type: Optional[str] = None,
+    filing_id: Optional[str] = None,
+    source_types: Optional[Sequence[str]] = None,
+) -> dict[str, Any]:
+    _ = user_id
+    prepared = await prepare_chat(
+        question=question,
+        ticker=ticker,
+        context_type=context_type,
+        context_data=context_data,
+        conversation_history=conversation_history,
+        filing_type=filing_type,
+        filing_id=filing_id,
+        source_types=source_types,
+    )
+    if prepared.instant_answer:
+        return {
+            "answer": prepared.instant_answer,
+            "receipts": [],
+            "chunks_retrieved": prepared.chunks_retrieved,
+            "chunks_cited": 0,
+            "ticker": prepared.ticker,
+            "question": question,
+            "from_cache": False,
+        }
+
+    answer = await _call_claude(
+        prepared.user_message,
+        system_prompt=prepared.system_prompt,
+    )
+    return await finalize_chat_answer(
+        answer,
+        prepared.chunks,
+        prepared.chunks_retrieved,
+        prepared.ticker,
+        question,
+    )

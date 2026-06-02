@@ -1,29 +1,26 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  FlatList,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
-  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import Animated, { FadeInUp } from 'react-native-reanimated';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Bot, ArrowUp, FileText, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chat } from '../api/client';
 import type { Receipt } from '../api/types';
-import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
-import { HighlightedText } from '../components/HighlightedText';
+import { ChatAssistantMessage } from '../components/ChatAssistantMessage';
 import { PressableScale } from '../components/ui/PressableScale';
 import { TypingIndicator } from '../components/ui/TypingIndicator';
-import { colors, radius, spacing, typography } from '../constants/theme';
+import { colors, spacing } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
+import { navigationRef } from '../navigation/navigationRef';
 import type {
   AlertsStackParamList,
   ChatStackParamList,
@@ -45,7 +42,11 @@ interface Message {
   role: 'user' | 'assistant';
   text: string;
   receipts?: Receipt[];
+  streaming?: boolean;
 }
+
+const STATIC_DISCLAIMER =
+  'RazorFin provides information from public SEC filings. This is not investment advice.';
 
 export function ChatScreen({ route, navigation }: Props) {
   const {
@@ -61,17 +62,20 @@ export function ChatScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
-  const listRef = useRef<FlatList<Message>>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState(initialQuestion ?? '');
-  const [loading, setLoading] = useState(false);
-  const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [awaitingFirstToken, setAwaitingFirstToken] = useState(false);
 
-  const scrollToBottom = () => {
+  const keyboardOffset = Platform.OS === 'ios' ? insets.top + 44 : 0;
+
+  const scrollToBottom = useCallback((animated = true) => {
     requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: true });
+      scrollRef.current?.scrollToEnd({ animated });
     });
-  };
+  }, []);
 
   useLayoutEffect(() => {
     if (presentationModal) {
@@ -94,11 +98,36 @@ export function ChatScreen({ route, navigation }: Props) {
   }, [autoFocus]);
 
   useEffect(() => {
-    if (messages.length > 0 || loading) {
-      const t = setTimeout(scrollToBottom, 80);
+    if (messages.length > 0 || awaitingFirstToken || streaming) {
+      const t = setTimeout(() => scrollToBottom(true), 50);
       return () => clearTimeout(t);
     }
-  }, [messages, loading]);
+  }, [messages, awaitingFirstToken, streaming, scrollToBottom]);
+
+  const openFiling = useCallback(
+    (targetFilingId: string, sectionName: string) => {
+      const params = {
+        ticker,
+        filingId: targetFilingId,
+        highlight: sectionName.replace(/_/g, ' '),
+      };
+      const state = navigation.getState();
+      if ((state.routeNames as string[]).includes('FilingDetail')) {
+        (navigation as { navigate: (s: string, p: object) => void }).navigate(
+          'FilingDetail',
+          params
+        );
+        return;
+      }
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('Main', {
+          screen: 'Home',
+          params: { screen: 'FilingDetail', params },
+        });
+      }
+    },
+    [navigation, ticker]
+  );
 
   const performSend = async (q: string) => {
     Keyboard.dismiss();
@@ -111,205 +140,185 @@ export function ChatScreen({ route, navigation }: Props) {
     }));
 
     const userMsg: Message = { id: Date.now().toString(), role: 'user', text: q };
+    const assistantId = `${Date.now()}-ai`;
+
     setMessages((m) => [...m, userMsg]);
-    setLoading(true);
+    setStreaming(true);
+    setAwaitingFirstToken(true);
+
+    setMessages((m) => [
+      ...m,
+      { id: assistantId, role: 'assistant', text: '', streaming: true },
+    ]);
+
     try {
-      const res = await chat.query({
-        question: q,
-        ticker,
-        contextType: contextType ?? 'general',
-        contextData: contextData ?? null,
-        conversationHistory,
-        filingId: filingId ?? null,
-      });
-      setMessages((m) => [
-        ...m,
+      await chat.stream(
         {
-          id: `${Date.now()}-ai`,
-          role: 'assistant',
-          text: res.answer,
-          receipts: res.receipts,
+          question: q,
+          ticker,
+          contextType: contextType ?? 'general',
+          contextData: contextData ?? null,
+          conversationHistory,
+          filingId: filingId ?? null,
         },
-      ]);
+        {
+          onText: (text) => {
+            setAwaitingFirstToken(false);
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantId ? { ...msg, text: msg.text + text } : msg
+              )
+            );
+            scrollToBottom(false);
+          },
+          onDone: (meta) => {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantId
+                  ? {
+                      ...msg,
+                      streaming: false,
+                      receipts: meta.receipts,
+                    }
+                  : msg
+              )
+            );
+          },
+          onError: (detail) => {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantId
+                  ? {
+                      ...msg,
+                      streaming: false,
+                      text:
+                        detail.includes('429') || detail.toLowerCase().includes('credit')
+                          ? 'You have used all your query credits. Upgrade to Platinum for unlimited queries.'
+                          : `Sorry, I could not answer that. (${detail})`,
+                    }
+                  : msg
+              )
+            );
+          },
+        }
+      );
     } catch (err: unknown) {
-      const detail =
-        err &&
-        typeof err === 'object' &&
-        'response' in err &&
-        (err as { response?: { data?: { detail?: string }; status?: number } }).response
-          ?.data?.detail;
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      let message = 'Sorry, I could not answer that. Check your credits or connection.';
-      if (status === 429) {
-        message = 'You have used all your query credits. Upgrade to Platinum for unlimited queries.';
-      } else if (typeof detail === 'string' && detail.length > 0) {
-        message = `Sorry, I could not answer that. (${detail})`;
-      }
       if (__DEV__) {
-        console.warn('[ChatScreen] query failed', status, detail, err);
+        console.warn('[ChatScreen] stream failed', err);
       }
-      setMessages((m) => [
-        ...m,
-        {
-          id: `${Date.now()}-err`,
-          role: 'assistant',
-          text: message,
-        },
-      ]);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantId
+            ? {
+                ...msg,
+                streaming: false,
+                text: 'Sorry, I could not answer that. Check your credits or connection.',
+              }
+            : msg
+        )
+      );
     } finally {
-      setLoading(false);
+      setStreaming(false);
+      setAwaitingFirstToken(false);
       Keyboard.dismiss();
+      scrollToBottom(true);
     }
   };
 
   const send = () => {
     const q = input.trim();
-    if (!q || loading) return;
+    if (!q || streaming) return;
     if (!requireTrial(() => void performSend(q))) return;
   };
 
-  const renderCitation = (text: string, receipts?: Receipt[]) => {
-    if (!receipts?.length) {
-      return <Text style={styles.aiText}>{text}</Text>;
-    }
-    const parts = text.split(/(\[CITE:[0-9a-fA-F-]{36}\])/g);
-    const cleaned = parts.filter((p) => !/\[CITE:/.test(p)).join('');
-    return (
-      <View>
-        <Text style={styles.aiText}>{cleaned}</Text>
-        <View style={styles.chipRow}>
-          {receipts.map((r) => (
-            <PressableScale
-              key={r.chunk_id}
-              style={styles.citeChip}
-              onPress={() => setSelectedReceipt(r)}
-            >
-              <FileText size={12} color={colors.accentGreen} />
-              <Text style={styles.citeChipText}>
-                {r.section_name?.slice(0, 24) ?? 'Filing'} · p.{r.page_number ?? '—'}
-              </Text>
-            </PressableScale>
-          ))}
-        </View>
-      </View>
-    );
-  };
-
-  const canSend = input.trim().length > 0 && !loading;
+  const canSend = input.trim().length > 0 && !streaming;
 
   return (
     <KeyboardAvoidingView
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+      keyboardVerticalOffset={keyboardOffset}
     >
-      <View style={styles.container}>
-        {filingLabel ? (
-          <View style={styles.contextBanner}>
-            <FileText size={16} color={colors.accentGreen} />
-            <Text style={styles.contextText} numberOfLines={2}>
-              Asking about {filingLabel}
-            </Text>
-          </View>
-        ) : null}
-        <FlatList
-          ref={listRef}
-          style={styles.list}
-          data={messages}
-          keyExtractor={(item) => item.id}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          onContentSizeChange={scrollToBottom}
-          onLayout={scrollToBottom}
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <Animated.View entering={FadeInUp.duration(280).springify()}>
-              {item.role === 'user' ? (
-                <View style={[styles.bubble, styles.userBubble]}>
-                  <Text style={styles.userText}>{item.text}</Text>
-                </View>
-              ) : (
-                <View style={styles.aiRow}>
-                  <View style={styles.aiIcon}>
-                    <Bot size={18} color={colors.accentGreen} />
-                  </View>
-                  <View style={styles.aiContent}>
-                    {renderCitation(item.text, item.receipts)}
-                    <InvestmentDisclaimer />
-                  </View>
-                </View>
-              )}
-            </Animated.View>
-          )}
-          ListFooterComponent={loading ? <TypingIndicator /> : null}
-        />
-
-        <View style={[styles.inputArea, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
-          <TextInput
-            ref={inputRef}
-            style={styles.input}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Ask about this company…"
-            placeholderTextColor={colors.textTertiary}
-            multiline
-          />
-          <PressableScale
-            style={[styles.sendBtn, canSend && styles.sendBtnActive, !canSend && styles.sendBtnDisabled]}
-            onPress={send}
-            disabled={!canSend}
-            scaleTo={0.95}
-            enableHaptic={false}
-          >
-            <ArrowUp size={20} color={canSend ? colors.background : colors.textSecondary} />
-          </PressableScale>
+      {filingLabel ? (
+        <View style={styles.contextBanner}>
+          <FileText size={12} color={colors.accentGreen} />
+          <Text style={styles.contextText} numberOfLines={1}>
+            Asking about {filingLabel}
+          </Text>
         </View>
-      </View>
+      ) : null}
 
-      <Modal visible={selectedReceipt != null} animationType="slide" transparent>
-        <Pressable style={styles.sheetOverlay} onPress={() => setSelectedReceipt(null)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>{selectedReceipt?.section_name}</Text>
-            <Text style={styles.sheetMeta}>Page {selectedReceipt?.page_number}</Text>
-            {selectedReceipt && (
-              <HighlightedText
-                text={selectedReceipt.chunk_raw_text}
-                highlightStart={(() => {
-                  const s = selectedReceipt.sentence_text;
-                  const idx = s ? selectedReceipt.chunk_raw_text.indexOf(s) : -1;
-                  return idx >= 0 ? idx : selectedReceipt.sentence_char_start;
-                })()}
-                highlightEnd={(() => {
-                  const s = selectedReceipt.sentence_text;
-                  const idx = s ? selectedReceipt.chunk_raw_text.indexOf(s) : -1;
-                  return idx >= 0
-                    ? idx + s.length
-                    : selectedReceipt.sentence_char_end;
-                })()}
-                style={styles.sheetBody}
-                dimSurrounding
-              />
-            )}
-            <PressableScale onPress={() => setSelectedReceipt(null)}>
-              <Text style={styles.sheetClose}>Close</Text>
-            </PressableScale>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Text style={styles.staticDisclaimer}>{STATIC_DISCLAIMER}</Text>
+
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onContentSizeChange={() => scrollToBottom(false)}
+      >
+        {messages.map((item) =>
+          item.role === 'user' ? (
+            <View key={item.id} style={styles.userRow}>
+              <View style={styles.userBubble}>
+                <Text style={styles.userText}>{item.text}</Text>
+              </View>
+            </View>
+          ) : (
+            <View key={item.id} style={styles.aiRow}>
+              <View style={styles.aiIcon}>
+                <Bot size={16} color={colors.accentGreen} />
+              </View>
+              <View style={styles.aiContent}>
+                {item.text.length > 0 ? (
+                  <ChatAssistantMessage
+                    text={item.text}
+                    onOpenFiling={openFiling}
+                  />
+                ) : item.streaming && awaitingFirstToken ? (
+                  <TypingIndicator />
+                ) : null}
+              </View>
+            </View>
+          )
+        )}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.inputArea,
+          { paddingBottom: Math.max(insets.bottom, spacing.sm) },
+        ]}
+      >
+        <TextInput
+          ref={inputRef}
+          style={[styles.input, inputFocused && styles.inputFocused]}
+          value={input}
+          onChangeText={setInput}
+          onFocus={() => setInputFocused(true)}
+          onBlur={() => setInputFocused(false)}
+          placeholder="Ask about this company…"
+          placeholderTextColor={colors.textTertiary}
+          multiline
+          editable={!streaming}
+        />
+        <PressableScale
+          style={[styles.sendBtn, canSend && styles.sendBtnActive, !canSend && styles.sendBtnDisabled]}
+          onPress={send}
+          disabled={!canSend}
+          scaleTo={0.95}
+          enableHaptic={false}
+        >
+          <ArrowUp size={20} color={canSend ? colors.background : colors.textSecondary} />
+        </PressableScale>
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
-  container: { flex: 1 },
-  list: { flex: 1 },
-  listContent: {
-    padding: spacing.md,
-    paddingBottom: spacing.base,
-    flexGrow: 1,
-  },
   modalClose: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -323,99 +332,97 @@ const styles = StyleSheet.create({
   contextBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
+    height: 28,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
     backgroundColor: colors.inputBackground,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    borderBottomColor: colors.border,
   },
-  contextText: { ...typography.caption, flex: 1, color: colors.textSecondary },
-  bubble: {
-    maxWidth: '78%',
+  contextText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    flex: 1,
+  },
+  staticDisclaimer: {
+    fontSize: 11,
+    lineHeight: 14,
+    color: colors.textTertiary,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    marginBottom: spacing.sm,
-    borderRadius: radius.lg,
-    alignSelf: 'flex-end',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  scroll: { flex: 1 },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.base,
+  },
+  userRow: {
+    alignItems: 'flex-end',
+    marginBottom: spacing.base,
   },
   userBubble: {
-    backgroundColor: colors.userBubble,
-    borderBottomRightRadius: spacing.xs,
+    maxWidth: '80%',
+    backgroundColor: '#0D2B1A',
+    borderRadius: 18,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  userText: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 22,
   },
   aiRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginBottom: spacing.md,
-    maxWidth: '92%',
+    marginBottom: spacing.base,
+    maxWidth: '100%',
   },
   aiIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.cardBackground,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0, 210, 106, 0.12)',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(0, 210, 106, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.sm,
+    marginRight: 8,
     marginTop: 2,
   },
-  aiContent: { flex: 1 },
-  userText: {
-    ...typography.body,
-    color: colors.textPrimary,
-    lineHeight: 22,
-  },
-  aiText: {
-    ...typography.body,
-    lineHeight: 24,
-    color: colors.textPrimary,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: spacing.sm,
-  },
-  citeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.cardBackground,
-    borderWidth: 1,
-    borderColor: colors.citationBorder,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-  },
-  citeChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textSecondary,
+  aiContent: {
+    flex: 1,
+    paddingRight: spacing.xs,
   },
   inputArea: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.sm,
     paddingHorizontal: spacing.base,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
+    backgroundColor: '#141420',
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.cardBackground,
   },
   input: {
     flex: 1,
     minHeight: 44,
     maxHeight: 120,
     backgroundColor: colors.background,
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    ...typography.body,
+    fontSize: 15,
     color: colors.textPrimary,
+  },
+  inputFocused: {
+    borderColor: colors.accentGreen,
   },
   sendBtn: {
     width: 44,
@@ -427,51 +434,8 @@ const styles = StyleSheet.create({
   },
   sendBtnActive: {
     backgroundColor: colors.accentGreen,
-    shadowColor: colors.accentGreen,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
   },
   sendBtnDisabled: {
-    opacity: 0.4,
-  },
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: colors.background,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing['3xl'],
-    maxHeight: '70%',
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.sheetHandle,
-    alignSelf: 'center',
-    marginTop: spacing.sm,
-    marginBottom: spacing.base,
-  },
-  sheetTitle: { ...typography.title, fontSize: 18 },
-  sheetMeta: {
-    ...typography.caption,
-    color: colors.textTertiary,
-    marginBottom: spacing.md,
-  },
-  sheetBody: {
-    fontSize: 14,
-    lineHeight: 22,
-    marginBottom: spacing.xl,
-  },
-  sheetClose: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.accentGreen,
-    textAlign: 'center',
+    opacity: 0.45,
   },
 });
