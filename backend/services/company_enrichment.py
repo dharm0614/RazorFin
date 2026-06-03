@@ -1073,6 +1073,103 @@ def _fmt_pct(value: Any) -> str:
     return f"{num:.1f}%"
 
 
+async def get_combined_earnings_history(conn: Any, ticker: str) -> str:
+    """
+    Map earnings_surprises announcement dates to financial_metrics fiscal periods
+    by matching the closest quarterly period_end within 45 days of the announcement.
+    """
+    rows = (
+        await conn.execute(
+            text(
+                """
+                SELECT
+                    es.period_end AS announcement_date,
+                    es.actual_eps,
+                    es.estimated_eps,
+                    es.surprise_percent,
+                    fm.period_end AS fiscal_period_end,
+                    fm.revenue,
+                    fm.gross_margin,
+                    fm.net_margin,
+                    fm.eps_diluted AS fm_eps,
+                    sp.change_percent AS stock_reaction
+                FROM earnings_surprises es
+                LEFT JOIN LATERAL (
+                    SELECT period_end, revenue, gross_margin, net_margin, eps_diluted
+                    FROM financial_metrics
+                    WHERE ticker = es.ticker
+                      AND period_type = 'quarterly'
+                      AND ABS(period_end - es.period_end::date) < 45
+                    ORDER BY ABS(period_end - es.period_end::date)
+                    LIMIT 1
+                ) fm ON true
+                LEFT JOIN LATERAL (
+                    SELECT change_percent
+                    FROM stock_prices
+                    WHERE ticker = es.ticker
+                      AND date = es.period_end::date
+                    LIMIT 1
+                ) sp ON true
+                WHERE es.ticker = :ticker
+                ORDER BY es.period_end DESC
+                LIMIT 8
+                """
+            ),
+            {"ticker": ticker.upper()},
+        )
+    ).mappings().all()
+
+    if not rows:
+        return ""
+
+    lines = ["EARNINGS HISTORY (actual vs estimate with stock reaction):"]
+    for r in rows:
+        surprise_pct = r.get("surprise_percent")
+        if surprise_pct is not None and float(surprise_pct) > 0:
+            beat_miss = "BEAT"
+        else:
+            beat_miss = "MISSED"
+        surprise_str = (
+            f"{beat_miss} by {abs(float(surprise_pct)):.1f}%"
+            if surprise_pct is not None
+            else "N/A"
+        )
+
+        reaction = r.get("stock_reaction")
+        stock_str = ""
+        if reaction is not None:
+            sign = "+" if float(reaction) > 0 else ""
+            stock_str = f" | Stock {sign}{float(reaction):.1f}% on earnings day"
+
+        revenue = r.get("revenue")
+        revenue_str = _fmt_money(revenue) if revenue is not None else "N/A"
+
+        fiscal_end = r.get("fiscal_period_end")
+        announced = r.get("announcement_date")
+        period_label = str(announced)
+        if fiscal_end and fiscal_end != announced:
+            period_label = f"{announced} (fiscal Q end {fiscal_end})"
+
+        actual = r.get("actual_eps")
+        estimated = r.get("estimated_eps")
+        if actual is not None and estimated is not None:
+            eps_part = (
+                f"EPS ${float(actual):.2f} vs Est ${float(estimated):.2f} — {surprise_str}"
+            )
+        else:
+            eps_part = f"Earnings — {surprise_str}"
+
+        lines.append(
+            f"  {period_label}: {eps_part} | "
+            f"Revenue {revenue_str} | "
+            f"Gross Margin {_fmt_pct(r.get('gross_margin'))} | "
+            f"Net Margin {_fmt_pct(r.get('net_margin'))}"
+            f"{stock_str}"
+        )
+
+    return "\n".join(lines)
+
+
 async def get_complete_company_context(ticker: str) -> str:
     """Formatted structured context for AI chat from enriched tables."""
     symbol = ticker.upper().strip()
@@ -1103,37 +1200,9 @@ async def get_complete_company_context(ticker: str) -> str:
                 f"Description: {desc[:500]}..."
             )
 
-        metrics = (
-            await conn.execute(
-                text(
-                    """
-                    SELECT * FROM financial_metrics
-                    WHERE ticker = :ticker AND period_type = 'quarterly'
-                    ORDER BY period_end DESC LIMIT 6
-                    """
-                ),
-                {"ticker": symbol},
-            )
-        ).mappings().all()
-
-        if metrics:
-            lines = ["QUARTERLY FINANCIAL METRICS:"]
-            for r in metrics:
-                eps = r.get("eps_diluted")
-                eps_label = f"${float(eps):.2f}" if eps is not None else "N/A"
-                lines.append(
-                    f"  Q ending {r.get('period_end')}:\n"
-                    f"    Revenue: {_fmt_money(r.get('revenue'))} | "
-                    f"Net Income: {_fmt_money(r.get('net_income'))}\n"
-                    f"    EPS (diluted): {eps_label}\n"
-                    f"    Gross Margin: {_fmt_pct(r.get('gross_margin'))} | "
-                    f"Op Margin: {_fmt_pct(r.get('operating_margin'))} | "
-                    f"Net Margin: {_fmt_pct(r.get('net_margin'))}\n"
-                    f"    Free Cash Flow: {_fmt_money(r.get('free_cash_flow'))} | "
-                    f"Cash: {_fmt_money(r.get('cash_and_equivalents'))}\n"
-                    f"    Revenue Growth YoY: {_fmt_pct(r.get('revenue_growth_yoy'))}"
-                )
-            context_parts.append("\n".join(lines))
+        combined_earnings = await get_combined_earnings_history(conn, symbol)
+        if combined_earnings:
+            context_parts.append(combined_earnings)
 
         estimates = (
             await conn.execute(
@@ -1159,91 +1228,6 @@ async def get_complete_company_context(ticker: str) -> str:
                     f"  Period ending {e.get('period_end')}:\n"
                     f"    Est. Revenue: {rev_label} | Est. EPS: {eps_label}\n"
                     f"    Analysts: {e.get('number_of_analysts') or 'N/A'}"
-                )
-            context_parts.append("\n".join(lines))
-
-        surprises = (
-            await conn.execute(
-                text(
-                    """
-                    SELECT * FROM earnings_surprises
-                    WHERE ticker = :ticker
-                    ORDER BY period_end DESC LIMIT 6
-                    """
-                ),
-                {"ticker": symbol},
-            )
-        ).mappings().all()
-
-        if surprises:
-            lines = ["EARNINGS SURPRISE HISTORY:"]
-            for s in surprises:
-                surprise_pct = s.get("surprise_percent")
-                beat_miss = (
-                    "BEAT"
-                    if surprise_pct is not None and float(surprise_pct) > 0
-                    else "MISSED"
-                )
-                pct_label = (
-                    f"{abs(float(surprise_pct)):.1f}%"
-                    if surprise_pct is not None
-                    else "N/A"
-                )
-                actual = s.get("actual_eps")
-                est = s.get("estimated_eps")
-                lines.append(
-                    f"  {s.get('period_end')}: Actual ${float(actual):.2f} vs "
-                    f"Est ${float(est):.2f} — {beat_miss} by {pct_label}"
-                    if actual is not None and est is not None
-                    else f"  {s.get('period_end')}: surprise data available"
-                )
-            context_parts.append("\n".join(lines))
-
-        earnings_with_prices = (
-            await conn.execute(
-                text(
-                    """
-                    SELECT
-                        es.period_end,
-                        es.actual_eps,
-                        es.estimated_eps,
-                        es.surprise_percent,
-                        sp.change_percent AS price_reaction
-                    FROM earnings_surprises es
-                    LEFT JOIN stock_prices sp
-                        ON sp.ticker = es.ticker AND sp.date = es.period_end
-                    WHERE es.ticker = :ticker
-                    ORDER BY es.period_end DESC
-                    LIMIT 4
-                    """
-                ),
-                {"ticker": symbol},
-            )
-        ).mappings().all()
-
-        if earnings_with_prices:
-            lines = ["EARNINGS RESULTS WITH STOCK REACTION:"]
-            for e in earnings_with_prices:
-                surprise_pct = e.get("surprise_percent")
-                beat_miss = (
-                    "BEAT"
-                    if surprise_pct is not None and float(surprise_pct) > 0
-                    else "MISSED"
-                )
-                pct_label = (
-                    f"{abs(float(surprise_pct)):.1f}%"
-                    if surprise_pct is not None
-                    else "N/A"
-                )
-                price_move = ""
-                reaction = e.get("price_reaction")
-                if reaction is not None:
-                    sign = "+" if float(reaction) > 0 else ""
-                    price_move = (
-                        f" | Stock {sign}{float(reaction):.1f}% on earnings day"
-                    )
-                lines.append(
-                    f"  {e.get('period_end')}: {beat_miss} by {pct_label}{price_move}"
                 )
             context_parts.append("\n".join(lines))
 
