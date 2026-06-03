@@ -291,6 +291,13 @@ async def fetch_ticker_on_demand(ticker: str, user_id: UUID) -> OnDemandFetchRes
             await _set_data_status(symbol, "unavailable")
         else:
             await _set_data_status(symbol, "complete")
+
+        try:
+            from backend.services.company_enrichment import enrich_company_completely
+
+            await enrich_company_completely(symbol)
+        except Exception:
+            logger.exception("FMP enrichment failed for %s after on-demand fetch", symbol)
     except Exception as exc:
         result.error = str(exc)
         logger.exception("On-demand fetch failed for %s (user %s)", symbol, user_id)

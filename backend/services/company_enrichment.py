@@ -1,0 +1,1008 @@
+"""Fetch and store complete FMP financial data for company AI context."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date
+from typing import Any, Optional
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.database import AsyncSessionLocal, engine
+from config import settings
+
+logger = logging.getLogger(__name__)
+
+FMP_BASE = "https://financialmodelingprep.com/stable"
+FMP_SLEEP_SEC = 0.12
+
+
+def _fmp_key() -> str:
+    key = (settings.fmp_api_key or "").strip()
+    if not key:
+        raise ValueError("FMP_API_KEY is not set")
+    return key
+
+
+async def fmp_get(
+    client: httpx.AsyncClient,
+    endpoint: str,
+    *,
+    symbol: str,
+    params: Optional[dict[str, Any]] = None,
+) -> Any:
+    """Call FMP stable API (v3 legacy endpoints return 403 for new keys)."""
+    query: dict[str, Any] = {"apikey": _fmp_key(), "symbol": symbol.upper()}
+    if params:
+        query.update(params)
+    try:
+        resp = await client.get(f"{FMP_BASE}/{endpoint}", params=query, timeout=30.0)
+        await asyncio.sleep(FMP_SLEEP_SEC)
+        if resp.status_code == 200:
+            return resp.json()
+        logger.warning(
+            "FMP %s returned %s for %s: %s",
+            endpoint,
+            resp.status_code,
+            symbol,
+            resp.text[:200],
+        )
+    except Exception as exc:
+        logger.warning("FMP request failed for %s/%s: %s", endpoint, symbol, exc)
+    return None
+
+
+def _as_list(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        return [row for row in payload if isinstance(row, dict)]
+    return []
+
+
+def _int_or_none(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_52_week_range(range_str: Optional[str]) -> tuple[Optional[float], Optional[float]]:
+    if not range_str or "-" not in range_str:
+        return None, None
+    parts = [p.strip() for p in range_str.split("-", 1)]
+    if len(parts) != 2:
+        return None, None
+    try:
+        low = float(parts[0].replace(",", ""))
+        high = float(parts[1].replace(",", ""))
+        return low, high
+    except ValueError:
+        return None, None
+
+
+def _safe_date(value: Any) -> Optional[date]:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+async def enrich_company_completely(ticker: str) -> None:
+    """
+    Fetch and store everything FMP exposes for a ticker.
+    Safe to call from background tasks; individual fetches log warnings on failure.
+    """
+    symbol = ticker.upper().strip()
+    if not symbol:
+        return
+    logger.info("Starting complete enrichment for %s", symbol)
+
+    tasks = [
+        fetch_company_profile(symbol),
+        fetch_financial_statements(symbol),
+        fetch_key_metrics(symbol),
+        fetch_analyst_estimates(symbol),
+        fetch_price_targets(symbol),
+        fetch_earnings_surprises(symbol),
+        fetch_revenue_segments(symbol),
+        fetch_executives(symbol),
+        fetch_analyst_ratings(symbol),
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    for idx, result in enumerate(results):
+        if isinstance(result, Exception):
+            logger.warning("Enrichment task %s failed for %s: %s", idx, symbol, result)
+
+    logger.info("Complete enrichment finished for %s", symbol)
+
+
+async def check_has_enrichment_data(session: AsyncSession, ticker: str) -> bool:
+    symbol = ticker.upper()
+    row = await session.execute(
+        text(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM company_profiles WHERE ticker = :ticker
+            ) OR EXISTS (
+                SELECT 1 FROM financial_metrics WHERE ticker = :ticker LIMIT 1
+            ) AS has_data
+            """
+        ),
+        {"ticker": symbol},
+    )
+    return bool(row.scalar())
+
+
+async def fetch_company_profile(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        data = await fmp_get(client, "profile", symbol=ticker)
+        rows = _as_list(data)
+        if not rows:
+            return
+        p = rows[0]
+        wk_low, wk_high = _parse_52_week_range(p.get("range"))
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO company_profiles (
+                        ticker, company_name, description, sector, industry,
+                        exchange, market_cap, employees, ceo,
+                        headquarters_city, headquarters_state, headquarters_country,
+                        website, ipo_date, is_etf, is_fund, beta,
+                        last_dividend, dividend_yield, pe_ratio, pb_ratio,
+                        ps_ratio, peg_ratio,
+                        fifty_two_week_high, fifty_two_week_low,
+                        average_volume, updated_at
+                    ) VALUES (
+                        :ticker, :name, :desc, :sector, :industry,
+                        :exchange, :mktcap, :employees, :ceo,
+                        :city, :state, :country, :website, :ipo,
+                        :is_etf, :is_fund, :beta, :div, :div_yield,
+                        :pe, :pb, :ps, :peg, :wk52h, :wk52l, :vol, NOW()
+                    )
+                    ON CONFLICT (ticker) DO UPDATE SET
+                        company_name = EXCLUDED.company_name,
+                        description = EXCLUDED.description,
+                        sector = EXCLUDED.sector,
+                        industry = EXCLUDED.industry,
+                        market_cap = EXCLUDED.market_cap,
+                        employees = EXCLUDED.employees,
+                        ceo = EXCLUDED.ceo,
+                        pe_ratio = EXCLUDED.pe_ratio,
+                        pb_ratio = EXCLUDED.pb_ratio,
+                        ps_ratio = EXCLUDED.ps_ratio,
+                        peg_ratio = EXCLUDED.peg_ratio,
+                        fifty_two_week_high = EXCLUDED.fifty_two_week_high,
+                        fifty_two_week_low = EXCLUDED.fifty_two_week_low,
+                        average_volume = EXCLUDED.average_volume,
+                        updated_at = NOW()
+                    """
+                ),
+                {
+                    "ticker": ticker,
+                    "name": p.get("companyName"),
+                    "desc": p.get("description"),
+                    "sector": p.get("sector"),
+                    "industry": p.get("industry"),
+                    "exchange": p.get("exchange") or p.get("exchangeShortName"),
+                    "mktcap": p.get("marketCap") or p.get("mktCap"),
+                    "employees": _int_or_none(p.get("fullTimeEmployees")),
+                    "ceo": p.get("ceo"),
+                    "city": p.get("city"),
+                    "state": p.get("state"),
+                    "country": p.get("country"),
+                    "website": p.get("website"),
+                    "ipo": _safe_date(p.get("ipoDate")),
+                    "is_etf": bool(p.get("isEtf")),
+                    "is_fund": bool(p.get("isFund")),
+                    "beta": p.get("beta"),
+                    "div": p.get("lastDiv"),
+                    "div_yield": p.get("dividendYield"),
+                    "pe": p.get("pe"),
+                    "pb": p.get("priceToBook"),
+                    "ps": p.get("priceToSalesTrailing12Months"),
+                    "peg": p.get("pegRatio"),
+                    "wk52h": wk_high,
+                    "wk52l": wk_low,
+                    "vol": p.get("averageVolume") or p.get("volAvg") or p.get("avgVolume"),
+                },
+            )
+
+
+async def fetch_financial_statements(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        income_q = await fmp_get(
+            client,
+            "income-statement",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 12},
+        )
+        income_a = await fmp_get(
+            client, "income-statement", symbol=ticker, params={"period": "annual", "limit": 5}
+        )
+        cf_q = await fmp_get(
+            client,
+            "cash-flow-statement",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 12},
+        )
+        cf_a = await fmp_get(
+            client,
+            "cash-flow-statement",
+            symbol=ticker,
+            params={"period": "annual", "limit": 5},
+        )
+        bs_q = await fmp_get(
+            client,
+            "balance-sheet-statement",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 12},
+        )
+        bs_a = await fmp_get(
+            client,
+            "balance-sheet-statement",
+            symbol=ticker,
+            params={"period": "annual", "limit": 5},
+        )
+
+        all_income: list[tuple[dict[str, Any], str]] = [
+            (i, "quarterly") for i in _as_list(income_q)
+        ]
+        all_income += [(i, "annual") for i in _as_list(income_a)]
+
+        cf_by_date: dict[str, dict[str, Any]] = {}
+        for item in _as_list(cf_q) + _as_list(cf_a):
+            if item.get("date"):
+                cf_by_date[str(item["date"])] = item
+
+        bs_by_date: dict[str, dict[str, Any]] = {}
+        for item in _as_list(bs_q) + _as_list(bs_a):
+            if item.get("date"):
+                bs_by_date[str(item["date"])] = item
+
+        async with engine.begin() as conn:
+            for item, period_type in all_income:
+                date_key = item.get("date")
+                if not date_key:
+                    continue
+                cf = cf_by_date.get(str(date_key), {})
+                bs = bs_by_date.get(str(date_key), {})
+                revenue = item.get("revenue") or 0
+                gross = item.get("grossProfit") or 0
+                op_inc = item.get("operatingIncome") or item.get("ebit") or 0
+                net_inc = item.get("netIncome") or 0
+
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO financial_metrics (
+                            ticker, period_end, period_type,
+                            revenue, net_income, eps_diluted, eps_basic,
+                            gross_profit, operating_income, ebitda,
+                            free_cash_flow, operating_cash_flow, capital_expenditure,
+                            total_assets, total_debt, total_equity, cash_and_equivalents,
+                            shares_outstanding, dividends_paid,
+                            gross_margin, operating_margin, net_margin,
+                            debt_to_equity, return_on_equity, return_on_assets,
+                            revenue_growth_yoy, earnings_growth_yoy, updated_at
+                        ) VALUES (
+                            :ticker, :period_end, :period_type,
+                            :revenue, :net_income, :eps_d, :eps_b,
+                            :gross, :op_inc, :ebitda,
+                            :fcf, :ocf, :capex,
+                            :assets, :debt, :equity, :cash,
+                            :shares, :divs,
+                            :gm, :om, :nm,
+                            :de, :roe, :roa,
+                            :rev_growth, :earn_growth, NOW()
+                        )
+                        ON CONFLICT (ticker, period_end, period_type) DO UPDATE SET
+                            revenue = EXCLUDED.revenue,
+                            net_income = EXCLUDED.net_income,
+                            eps_diluted = EXCLUDED.eps_diluted,
+                            gross_margin = EXCLUDED.gross_margin,
+                            operating_margin = EXCLUDED.operating_margin,
+                            net_margin = EXCLUDED.net_margin,
+                            free_cash_flow = EXCLUDED.free_cash_flow,
+                            updated_at = NOW()
+                        """
+                    ),
+                    {
+                        "ticker": ticker,
+                        "period_end": _safe_date(date_key),
+                        "period_type": period_type,
+                        "revenue": revenue,
+                        "net_income": net_inc,
+                        "eps_d": item.get("epsDiluted") or item.get("epsdiluted"),
+                        "eps_b": item.get("eps"),
+                        "gross": gross,
+                        "op_inc": op_inc,
+                        "ebitda": item.get("ebitda"),
+                        "fcf": cf.get("freeCashFlow"),
+                        "ocf": cf.get("operatingCashFlow"),
+                        "capex": cf.get("capitalExpenditure"),
+                        "assets": bs.get("totalAssets"),
+                        "debt": bs.get("totalDebt"),
+                        "equity": bs.get("totalStockholdersEquity"),
+                        "cash": bs.get("cashAndCashEquivalents"),
+                        "shares": item.get("weightedAverageShsOutDil")
+                        or bs.get("commonStock"),
+                        "divs": cf.get("dividendsPaid"),
+                        "gm": (gross / revenue) if revenue else None,
+                        "om": (op_inc / revenue) if revenue else None,
+                        "nm": (net_inc / revenue) if revenue else None,
+                        "de": item.get("debtEquityRatio"),
+                        "roe": item.get("returnOnEquity"),
+                        "roa": item.get("returnOnAssets"),
+                        "rev_growth": item.get("revenueGrowth"),
+                        "earn_growth": item.get("netIncomeGrowth"),
+                    },
+                )
+
+
+async def fetch_key_metrics(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        quarterly = await fmp_get(
+            client,
+            "key-metrics",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 12},
+        )
+        annual = await fmp_get(
+            client,
+            "key-metrics",
+            symbol=ticker,
+            params={"period": "annual", "limit": 5},
+        )
+        all_metrics: list[tuple[dict[str, Any], str]] = [
+            (m, "quarterly") for m in _as_list(quarterly)
+        ]
+        all_metrics += [(m, "annual") for m in _as_list(annual)]
+
+        async with engine.begin() as conn:
+            for item, period_type in all_metrics:
+                period_end = _safe_date(item.get("date"))
+                if not period_end:
+                    continue
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO key_metrics (
+                            ticker, period_end, period_type,
+                            revenue_per_share, net_income_per_share,
+                            operating_cash_flow_per_share, free_cash_flow_per_share,
+                            book_value_per_share, market_cap, enterprise_value,
+                            pe_ratio, price_to_sales, pb_ratio,
+                            ev_to_sales, enterprise_value_over_ebitda,
+                            debt_to_equity, debt_to_assets, net_debt_to_ebitda,
+                            current_ratio, interest_coverage,
+                            dividend_yield, payout_ratio,
+                            roe, roa, roic, roce
+                        ) VALUES (
+                            :ticker, :period_end, :period_type,
+                            :rps, :nips, :ocfps, :fcfps, :bvps,
+                            :mktcap, :ev, :pe, :ps, :pb,
+                            :ev_sales, :ev_ebitda, :de, :da, :nd_ebitda,
+                            :cr, :ic, :dy, :pr, :roe, :roa, :roic, :roce
+                        )
+                        ON CONFLICT (ticker, period_end, period_type) DO UPDATE SET
+                            pe_ratio = EXCLUDED.pe_ratio,
+                            market_cap = EXCLUDED.market_cap,
+                            roe = EXCLUDED.roe,
+                            roic = EXCLUDED.roic
+                        """
+                    ),
+                    {
+                        "ticker": ticker,
+                        "period_end": period_end,
+                        "period_type": period_type,
+                        "rps": item.get("revenuePerShare"),
+                        "nips": item.get("netIncomePerShare"),
+                        "ocfps": item.get("operatingCashFlowPerShare"),
+                        "fcfps": item.get("freeCashFlowPerShare"),
+                        "bvps": item.get("bookValuePerShare"),
+                        "mktcap": item.get("marketCap"),
+                        "ev": item.get("enterpriseValue"),
+                        "pe": item.get("peRatio"),
+                        "ps": item.get("priceToSalesRatio"),
+                        "pb": item.get("pbRatio"),
+                        "ev_sales": item.get("evToSales"),
+                        "ev_ebitda": item.get("enterpriseValueOverEBITDA"),
+                        "de": item.get("debtToEquity"),
+                        "da": item.get("debtToAssets"),
+                        "nd_ebitda": item.get("netDebtToEBITDA"),
+                        "cr": item.get("currentRatio"),
+                        "ic": item.get("interestCoverage"),
+                        "dy": item.get("dividendYield"),
+                        "pr": item.get("payoutRatio"),
+                        "roe": item.get("roe"),
+                        "roa": item.get("returnOnTangibleAssets"),
+                        "roic": item.get("roic"),
+                        "roce": item.get("returnOnCapitalEmployed"),
+                    },
+                )
+
+
+async def fetch_analyst_estimates(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        quarterly = await fmp_get(
+            client,
+            "analyst-estimates",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 8},
+        )
+        annual = await fmp_get(
+            client,
+            "analyst-estimates",
+            symbol=ticker,
+            params={"period": "annual", "limit": 4},
+        )
+        all_est: list[tuple[dict[str, Any], str]] = [
+            (e, "quarterly") for e in _as_list(quarterly)
+        ]
+        all_est += [(e, "annual") for e in _as_list(annual)]
+
+        async with engine.begin() as conn:
+            for item, period_type in all_est:
+                period_end = _safe_date(item.get("date"))
+                if not period_end:
+                    continue
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO analyst_estimates (
+                            ticker, period_end, period_type,
+                            estimated_revenue_avg, estimated_revenue_high, estimated_revenue_low,
+                            estimated_eps_avg, estimated_eps_high, estimated_eps_low,
+                            estimated_ebitda_avg, number_of_analysts, updated_at
+                        ) VALUES (
+                            :ticker, :period_end, :period_type,
+                            :rev_avg, :rev_high, :rev_low,
+                            :eps_avg, :eps_high, :eps_low,
+                            :ebitda_avg, :analysts, NOW()
+                        )
+                        ON CONFLICT (ticker, period_end, period_type) DO UPDATE SET
+                            estimated_eps_avg = EXCLUDED.estimated_eps_avg,
+                            estimated_revenue_avg = EXCLUDED.estimated_revenue_avg,
+                            updated_at = NOW()
+                        """
+                    ),
+                    {
+                        "ticker": ticker,
+                        "period_end": period_end,
+                        "period_type": period_type,
+                        "rev_avg": item.get("revenueAvg") or item.get("estimatedRevenueAvg"),
+                        "rev_high": item.get("revenueHigh") or item.get("estimatedRevenueHigh"),
+                        "rev_low": item.get("revenueLow") or item.get("estimatedRevenueLow"),
+                        "eps_avg": item.get("epsAvg") or item.get("estimatedEpsAvg"),
+                        "eps_high": item.get("epsHigh") or item.get("estimatedEpsHigh"),
+                        "eps_low": item.get("epsLow") or item.get("estimatedEpsLow"),
+                        "ebitda_avg": item.get("ebitdaAvg") or item.get("estimatedEbitdaAvg"),
+                        "analysts": item.get("numAnalystsRevenue")
+                        or item.get("numberAnalystEstimatedRevenue"),
+                    },
+                )
+
+
+async def fetch_price_targets(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        grades = _as_list(await fmp_get(client, "grades", symbol=ticker, params={"limit": 20}))
+        consensus = _as_list(
+            await fmp_get(client, "price-target-consensus", symbol=ticker)
+        )
+        async with engine.begin() as conn:
+            for item in consensus[:1]:
+                pub = _safe_date(item.get("lastUpdated")) or date.today()
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO price_targets (
+                                ticker, published_date, analyst_company,
+                                analyst_name, price_target, adj_price_target, rating
+                            ) VALUES (
+                                :ticker, :date, :company, :analyst,
+                                :pt, :apt, :rating
+                            )
+                            ON CONFLICT (ticker, published_date, analyst_company) DO NOTHING
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "date": pub,
+                            "company": "Consensus",
+                            "analyst": None,
+                            "pt": item.get("targetConsensus") or item.get("targetMedian"),
+                            "apt": item.get("targetMedian"),
+                            "rating": "Consensus",
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped consensus target for %s", ticker, exc_info=True)
+
+            for item in grades[:20]:
+                pub = _safe_date(item.get("date"))
+                if not pub:
+                    continue
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO price_targets (
+                                ticker, published_date, analyst_company,
+                                analyst_name, price_target, adj_price_target, rating
+                            ) VALUES (
+                                :ticker, :date, :company, :analyst,
+                                :pt, :apt, :rating
+                            )
+                            ON CONFLICT (ticker, published_date, analyst_company) DO NOTHING
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "date": pub,
+                            "company": item.get("gradingCompany") or "Unknown",
+                            "analyst": None,
+                            "pt": None,
+                            "apt": None,
+                            "rating": item.get("newGrade"),
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped grade row for %s", ticker, exc_info=True)
+
+
+async def fetch_earnings_surprises(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        data = _as_list(await fmp_get(client, "earnings", symbol=ticker, params={"limit": 16}))
+        async with engine.begin() as conn:
+            for item in data[:12]:
+                period_end = _safe_date(item.get("date"))
+                if not period_end:
+                    continue
+                try:
+                    actual = item.get("epsActual") or item.get("actualEarningResult")
+                    estimated = item.get("epsEstimated") or item.get("estimatedEarning")
+                    if actual is None and estimated is None:
+                        continue
+                    surprise = (
+                        (actual - estimated) if actual is not None and estimated else None
+                    )
+                    surprise_pct = (
+                        (surprise / abs(estimated) * 100)
+                        if surprise is not None and estimated
+                        else None
+                    )
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO earnings_surprises (
+                                ticker, period_end, actual_eps, estimated_eps,
+                                surprise_amount, surprise_percent
+                            ) VALUES (
+                                :ticker, :date, :actual, :estimated, :surprise, :surprise_pct
+                            )
+                            ON CONFLICT (ticker, period_end) DO UPDATE SET
+                                actual_eps = EXCLUDED.actual_eps,
+                                surprise_percent = EXCLUDED.surprise_percent
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "date": period_end,
+                            "actual": actual,
+                            "estimated": estimated,
+                            "surprise": surprise,
+                            "surprise_pct": surprise_pct,
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped earnings surprise for %s", ticker, exc_info=True)
+
+
+async def fetch_revenue_segments(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        data = _as_list(
+            await fmp_get(
+                client,
+                "revenue-product-segmentation",
+                symbol=ticker,
+                params={"structure": "flat"},
+            )
+        )
+        async with engine.begin() as conn:
+            for period_data in data[:8]:
+                period_end = _safe_date(period_data.get("date"))
+                segments = period_data.get("data")
+                if not period_end or not isinstance(segments, dict):
+                    continue
+                for segment_name, revenue in segments.items():
+                    try:
+                        await conn.execute(
+                            text(
+                                """
+                                INSERT INTO revenue_segments (
+                                    ticker, period_end, segment_name, revenue
+                                ) VALUES (:ticker, :date, :segment, :revenue)
+                                ON CONFLICT (ticker, period_end, segment_name) DO UPDATE SET
+                                    revenue = EXCLUDED.revenue
+                                """
+                            ),
+                            {
+                                "ticker": ticker,
+                                "date": period_end,
+                                "segment": str(segment_name)[:255],
+                                "revenue": revenue,
+                            },
+                        )
+                    except Exception:
+                        logger.debug("Skipped segment %s for %s", segment_name, ticker)
+
+
+async def fetch_executives(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        data = _as_list(await fmp_get(client, "key-executives", symbol=ticker))
+        if not data:
+            return
+        async with engine.begin() as conn:
+            for item in data:
+                name = item.get("name")
+                title = item.get("title") or ""
+                if not name:
+                    continue
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO company_executives (
+                                ticker, name, title, pay, currency_pay,
+                                gender, year_born, title_since, updated_at
+                            ) VALUES (
+                                :ticker, :name, :title, :pay, :currency,
+                                :gender, :born, :since, NOW()
+                            )
+                            ON CONFLICT (ticker, name, title) DO UPDATE SET
+                                pay = EXCLUDED.pay,
+                                updated_at = NOW()
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "name": name,
+                            "title": title,
+                            "pay": item.get("pay"),
+                            "currency": item.get("currencyPay"),
+                            "gender": item.get("gender"),
+                            "born": item.get("yearBorn"),
+                            "since": _safe_date(item.get("titleSince")),
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped executive row for %s", ticker, exc_info=True)
+
+
+async def fetch_analyst_ratings(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        rows = _as_list(await fmp_get(client, "ratings-snapshot", symbol=ticker))
+        if not rows:
+            return
+        item = rows[0]
+        rating_date = date.today()
+        async with engine.begin() as conn:
+            try:
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO analyst_ratings (
+                            ticker, date, rating, rating_score,
+                            rating_recommendation, dcf_score, dcf_recommendation,
+                            roe_score, roe_recommendation, roa_score, roa_recommendation,
+                            de_score, de_recommendation, pe_score, pe_recommendation,
+                            pb_score, pb_recommendation
+                        ) VALUES (
+                            :ticker, :date, :rating, :score, :rec,
+                            :dcf_s, :dcf_r, :roe_s, :roe_r,
+                            :roa_s, :roa_r, :de_s, :de_r,
+                            :pe_s, :pe_r, :pb_s, :pb_r
+                        )
+                        ON CONFLICT (ticker, date) DO UPDATE SET
+                            rating = EXCLUDED.rating,
+                            rating_score = EXCLUDED.rating_score
+                        """
+                    ),
+                    {
+                        "ticker": ticker,
+                        "date": rating_date,
+                        "rating": item.get("rating"),
+                        "score": item.get("overallScore") or item.get("ratingScore"),
+                        "rec": item.get("ratingRecommendation"),
+                        "dcf_s": item.get("discountedCashFlowScore"),
+                        "dcf_r": None,
+                        "roe_s": item.get("returnOnEquityScore"),
+                        "roe_r": None,
+                        "roa_s": item.get("returnOnAssetsScore"),
+                        "roa_r": None,
+                        "de_s": item.get("debtToEquityScore"),
+                        "de_r": None,
+                        "pe_s": item.get("priceToEarningsScore"),
+                        "pe_r": None,
+                        "pb_s": item.get("priceToBookScore"),
+                        "pb_r": None,
+                    },
+                )
+            except Exception:
+                logger.debug("Skipped rating row for %s", ticker, exc_info=True)
+
+
+def _fmt_money(value: Any, billions: bool = True) -> str:
+    if value is None:
+        return "N/A"
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return "N/A"
+    if billions:
+        return f"${num / 1e9:.2f}B"
+    return f"${num / 1e6:.0f}M"
+
+
+def _fmt_pct(value: Any) -> str:
+    if value is None:
+        return "N/A"
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return "N/A"
+    if abs(num) <= 1.5:
+        num *= 100
+    return f"{num:.1f}%"
+
+
+async def get_complete_company_context(ticker: str) -> str:
+    """Formatted structured context for AI chat from enriched tables."""
+    symbol = ticker.upper().strip()
+    if not symbol:
+        return ""
+
+    context_parts: list[str] = []
+
+    async with engine.connect() as conn:
+        profile = (
+            await conn.execute(
+                text("SELECT * FROM company_profiles WHERE ticker = :ticker"),
+                {"ticker": symbol},
+            )
+        ).mappings().first()
+
+        if profile:
+            employees = profile.get("employees")
+            employees_label = f"{employees:,}" if employees else "N/A"
+            mktcap = profile.get("market_cap")
+            mktcap_label = f"${float(mktcap) / 1e9:.1f}B" if mktcap else "N/A"
+            desc = profile.get("description") or ""
+            context_parts.append(
+                f"COMPANY PROFILE: {profile.get('company_name')} ({symbol})\n"
+                f"Sector: {profile.get('sector')} | Industry: {profile.get('industry')}\n"
+                f"CEO: {profile.get('ceo')} | Employees: {employees_label}\n"
+                f"Market Cap: {mktcap_label} | Exchange: {profile.get('exchange')}\n"
+                f"Description: {desc[:500]}..."
+            )
+
+        metrics = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM financial_metrics
+                    WHERE ticker = :ticker AND period_type = 'quarterly'
+                    ORDER BY period_end DESC LIMIT 6
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if metrics:
+            lines = ["QUARTERLY FINANCIAL METRICS:"]
+            for r in metrics:
+                eps = r.get("eps_diluted")
+                eps_label = f"${float(eps):.2f}" if eps is not None else "N/A"
+                lines.append(
+                    f"  Q ending {r.get('period_end')}:\n"
+                    f"    Revenue: {_fmt_money(r.get('revenue'))} | "
+                    f"Net Income: {_fmt_money(r.get('net_income'))}\n"
+                    f"    EPS (diluted): {eps_label}\n"
+                    f"    Gross Margin: {_fmt_pct(r.get('gross_margin'))} | "
+                    f"Op Margin: {_fmt_pct(r.get('operating_margin'))} | "
+                    f"Net Margin: {_fmt_pct(r.get('net_margin'))}\n"
+                    f"    Free Cash Flow: {_fmt_money(r.get('free_cash_flow'))} | "
+                    f"Cash: {_fmt_money(r.get('cash_and_equivalents'))}\n"
+                    f"    Revenue Growth YoY: {_fmt_pct(r.get('revenue_growth_yoy'))}"
+                )
+            context_parts.append("\n".join(lines))
+
+        estimates = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM analyst_estimates
+                    WHERE ticker = :ticker AND period_type = 'quarterly'
+                    ORDER BY period_end DESC LIMIT 4
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if estimates:
+            lines = ["ANALYST ESTIMATES (upcoming quarters):"]
+            for e in estimates:
+                rev = e.get("estimated_revenue_avg")
+                rev_label = _fmt_money(rev) if rev else "N/A"
+                eps = e.get("estimated_eps_avg")
+                eps_label = f"${float(eps):.2f}" if eps is not None else "N/A"
+                lines.append(
+                    f"  Period ending {e.get('period_end')}:\n"
+                    f"    Est. Revenue: {rev_label} | Est. EPS: {eps_label}\n"
+                    f"    Analysts: {e.get('number_of_analysts') or 'N/A'}"
+                )
+            context_parts.append("\n".join(lines))
+
+        surprises = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM earnings_surprises
+                    WHERE ticker = :ticker
+                    ORDER BY period_end DESC LIMIT 6
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if surprises:
+            lines = ["EARNINGS SURPRISE HISTORY:"]
+            for s in surprises:
+                surprise_pct = s.get("surprise_percent")
+                beat_miss = (
+                    "BEAT"
+                    if surprise_pct is not None and float(surprise_pct) > 0
+                    else "MISSED"
+                )
+                pct_label = (
+                    f"{abs(float(surprise_pct)):.1f}%"
+                    if surprise_pct is not None
+                    else "N/A"
+                )
+                actual = s.get("actual_eps")
+                est = s.get("estimated_eps")
+                lines.append(
+                    f"  {s.get('period_end')}: Actual ${float(actual):.2f} vs "
+                    f"Est ${float(est):.2f} — {beat_miss} by {pct_label}"
+                    if actual is not None and est is not None
+                    else f"  {s.get('period_end')}: surprise data available"
+                )
+            context_parts.append("\n".join(lines))
+
+        targets = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM price_targets
+                    WHERE ticker = :ticker
+                    ORDER BY published_date DESC LIMIT 5
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if targets:
+            lines = ["RECENT ANALYST PRICE TARGETS:"]
+            for t in targets:
+                lines.append(
+                    f"  {t.get('published_date')} — {t.get('analyst_company')}: "
+                    f"${t.get('price_target')} ({t.get('rating')})"
+                )
+            context_parts.append("\n".join(lines))
+
+        execs = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM company_executives
+                    WHERE ticker = :ticker
+                    ORDER BY pay DESC NULLS LAST LIMIT 8
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if execs:
+            lines = ["KEY EXECUTIVES:"]
+            for e in execs:
+                line = f"  {e.get('name')} — {e.get('title')}"
+                pay = e.get("pay")
+                if pay:
+                    line += f" (Pay: ${float(pay) / 1e6:.1f}M)"
+                lines.append(line)
+            context_parts.append("\n".join(lines))
+
+        segments = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT ON (segment_name) segment_name, revenue, period_end
+                    FROM revenue_segments
+                    WHERE ticker = :ticker
+                    ORDER BY segment_name, period_end DESC
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if segments:
+            lines = ["REVENUE SEGMENTS (most recent):"]
+            for s in segments:
+                lines.append(
+                    f"  {s.get('segment_name')}: {_fmt_money(s.get('revenue'))}"
+                )
+            context_parts.append("\n".join(lines))
+
+        rating = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT * FROM analyst_ratings
+                    WHERE ticker = :ticker
+                    ORDER BY date DESC LIMIT 1
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().first()
+
+        if rating:
+            context_parts.append(
+                f"ANALYST RATING (as of {rating.get('date')}):\n"
+                f"  Overall: {rating.get('rating')} "
+                f"(Score: {rating.get('rating_score')}/5 — {rating.get('rating_recommendation')})\n"
+                f"  DCF: {rating.get('dcf_recommendation')} | "
+                f"ROE: {rating.get('roe_recommendation')} | "
+                f"ROA: {rating.get('roa_recommendation')}\n"
+                f"  P/E: {rating.get('pe_recommendation')} | "
+                f"P/B: {rating.get('pb_recommendation')} | "
+                f"D/E: {rating.get('de_recommendation')}"
+            )
+
+    if not context_parts:
+        return ""
+
+    return (
+        f"=== RAZORFIN COMPLETE STRUCTURED DATA FOR {symbol} ===\n"
+        + "\n\n".join(context_parts)
+    )
+
+
+async def schedule_enrichment_if_missing(ticker: str) -> None:
+    """Background-safe: enrich only when tables are empty for this ticker."""
+    symbol = ticker.upper().strip()
+    if not symbol:
+        return
+    async with AsyncSessionLocal() as session:
+        has_data = await check_has_enrichment_data(session, symbol)
+    if has_data:
+        return
+    try:
+        await enrich_company_completely(symbol)
+    except Exception:
+        logger.exception("Background enrichment failed for %s", symbol)

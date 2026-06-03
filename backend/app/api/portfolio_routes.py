@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -339,6 +340,9 @@ async def _add_company_impl(
         portfolio = await _ensure_portfolio(db, user.id)
         await _ensure_holding(db, portfolio.id, ticker)
         await db.commit()
+        from backend.services.company_enrichment import schedule_enrichment_if_missing
+
+        asyncio.create_task(schedule_enrichment_if_missing(ticker))
         return AddCompanyResponse(status="ready", ticker=ticker)
 
     if company is None:

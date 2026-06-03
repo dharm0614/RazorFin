@@ -61,6 +61,7 @@ def build_current_user_message(
     context_type: Optional[str],
     context_data: Optional[dict[str, Any]],
     chunks: list[Chunk],
+    company_context: Optional[str] = None,
 ) -> str:
     """Inject screen context and filing excerpts as supplementary — never as a gate."""
     parts: list[str] = []
@@ -81,6 +82,9 @@ def build_current_user_message(
             "RAZORFIN ALERT DETAIL:\n"
             f"{json.dumps(context_data, indent=2, default=str)}\n"
         )
+
+    if company_context and company_context.strip():
+        parts.append(company_context.strip())
 
     if chunks:
         chunks_formatted = format_chunks_for_context(chunks)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass
@@ -184,12 +185,35 @@ async def prepare_chat(
         source_types=source_types,
     )
 
+    company_context = ""
+    try:
+        from backend.services.company_enrichment import (
+            enrich_company_completely,
+            get_complete_company_context,
+        )
+
+        company_context = await get_complete_company_context(ticker_upper)
+        if not company_context:
+            asyncio.create_task(enrich_company_completely(ticker_upper))
+            company_context = (
+                f"NOTE: Structured FMP financial data for {ticker_upper} is being "
+                f"fetched in the background. Use your financial knowledge for now; "
+                f"cite figures as approximate if not from filings below.\n"
+            )
+    except Exception:
+        logger.warning(
+            "Company enrichment context unavailable for %s",
+            ticker_upper,
+            exc_info=True,
+        )
+
     user_message = build_current_user_message(
         question=question,
         ticker=ticker_upper,
         context_type=context_type,
         context_data=context_data,
         chunks=chunks,
+        company_context=company_context,
     )
 
     return PreparedChat(

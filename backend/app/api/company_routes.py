@@ -10,7 +10,7 @@ from typing import Any, Optional
 from uuid import UUID
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -236,6 +236,7 @@ def _search_rank(query: str, company: Company) -> tuple[int, str]:
 @router.get("/search", response_model=list[CompanySearchResult])
 async def search_companies(
     q: str = Query("", max_length=100),
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanySearchResult]:
@@ -264,10 +265,22 @@ async def search_companies(
     companies = list(result.scalars().all())
     companies.sort(key=lambda c: _search_rank(query, c))
 
-    return [
+    results = [
         CompanySearchResult(ticker=c.ticker, company_name=c.company_name)
         for c in companies[:20]
     ]
+
+    if results:
+        from backend.services.company_enrichment import (
+            check_has_enrichment_data,
+            schedule_enrichment_if_missing,
+        )
+
+        top_ticker = results[0].ticker
+        if not await check_has_enrichment_data(db, top_ticker):
+            background_tasks.add_task(schedule_enrichment_if_missing, top_ticker)
+
+    return results
 
 
 def _brief_cache_key(ticker: str) -> str:
