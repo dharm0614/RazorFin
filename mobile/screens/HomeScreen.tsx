@@ -197,6 +197,38 @@ export function HomeScreen({ navigation }: Props) {
     }
   };
 
+  const confirmRemoveWatchlist = (ticker: string) => {
+    Alert.alert(
+      'Remove from Watchlist',
+      `Remove ${ticker} from your watchlist?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => void removeFromWatchlist(ticker),
+        },
+      ]
+    );
+  };
+
+  const removeFromWatchlist = async (ticker: string) => {
+    const upper = ticker.toUpperCase();
+    const removedCompany = watchlistItems.find(
+      (c) => c.ticker.toUpperCase() === upper
+    );
+    setWatchlistItems((prev) => prev.filter((c) => c.ticker.toUpperCase() !== upper));
+
+    try {
+      await watchlistApi.remove(upper);
+    } catch {
+      if (removedCompany) {
+        setWatchlistItems((prev) => [...prev, removedCompany]);
+      }
+      Alert.alert('Error', 'Could not remove from watchlist. Please try again.');
+    }
+  };
+
   const openChat = () => {
     const ticker = displayHoldings[0]?.ticker ?? 'AAPL';
     navigation.navigate('Chat', { ticker, autoFocus: true });
@@ -349,6 +381,11 @@ export function HomeScreen({ navigation }: Props) {
                               ticker: item.ticker,
                               filingId: item.latest_filing_id!,
                             })
+                        : undefined
+                    }
+                    onRemove={
+                      !isDemoMode
+                        ? () => confirmRemoveWatchlist(item.ticker)
                         : undefined
                     }
                   />
