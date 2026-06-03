@@ -1,5 +1,7 @@
 /** Mock IAP for Expo Go and non-iOS — no native StoreKit module required. */
 
+import { IAP_PRODUCTS } from '../config/iap';
+
 export const IAP_RESPONSE_OK = 0;
 
 export async function initIAP() {
@@ -9,13 +11,13 @@ export async function initIAP() {
 export async function loadProducts() {
   return [
     {
-      productId: 'com.razorfin.app.gold.monthly1999',
+      productId: IAP_PRODUCTS.GOLD_MONTHLY,
       price: '$19.99',
       title: 'RazorFin Gold',
       description: 'Monitor your portfolio with real-time SEC filing alerts',
     },
     {
-      productId: 'com.razorfin.app.platinum.monthly4999',
+      productId: IAP_PRODUCTS.PLATINUM_MONTHLY,
       price: '$49.99',
       title: 'RazorFin Platinum',
       description: 'Unlimited AI queries and priority filing intelligence',
