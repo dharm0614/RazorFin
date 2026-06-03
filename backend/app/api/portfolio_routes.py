@@ -224,7 +224,7 @@ async def portfolio_pulse(
     holdings = await get_portfolio_holdings(user=user, db=db)
     now = datetime.now(timezone.utc)
     recent_cutoff = now - timedelta(days=30)
-    earnings_cutoff = now + timedelta(days=14)
+    earnings_cutoff = now + timedelta(days=90)
 
     filed_recently = sum(
         1

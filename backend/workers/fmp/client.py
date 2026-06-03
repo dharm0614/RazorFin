@@ -203,3 +203,18 @@ class FmpClient:
             except httpx.HTTPStatusError:
                 continue
         return []
+
+    async def earnings_for_symbol(self, ticker: str) -> list[dict[str, Any]]:
+        """Per-symbol earnings history and upcoming dates (stable /earnings)."""
+        symbol = ticker.strip().upper()
+        if not symbol:
+            return []
+        try:
+            payload = await self.get_json(
+                "/stable/earnings",
+                params={"symbol": symbol},
+            )
+            return self._as_dict_rows(payload)
+        except httpx.HTTPStatusError as exc:
+            logger.warning("FMP earnings for %s failed: %s", symbol, exc)
+            return []
