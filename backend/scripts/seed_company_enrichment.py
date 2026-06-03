@@ -22,15 +22,13 @@ async def main() -> None:
             text(
                 """
                 SELECT DISTINCT ticker FROM filings
-                UNION
-                SELECT DISTINCT ticker FROM companies
                 ORDER BY ticker
                 """
             )
         )
         tickers = [row[0] for row in result.fetchall() if row[0]]
 
-    logger.info("Enriching %s companies", len(tickers))
+    logger.info("Enriching %s companies with filings", len(tickers))
 
     for i in range(0, len(tickers), BATCH_SIZE):
         batch = tickers[i : i + BATCH_SIZE]
