@@ -65,6 +65,7 @@ from backend.workers.processing.filing_processor import (
     FAST_EMBED_BATCH_SIZE,
     process_filing_record,
 )
+from backend.workers.scheduler import configure_scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -617,6 +618,8 @@ async def run_poller_loop(*, run_seconds: Optional[float] = None) -> None:
         _runtime_state.status = "running"
 
     health_runner = await start_health_server()
+    job_scheduler = configure_scheduler()
+    job_scheduler.start()
     rate_limiter = SecRateLimiter(max_per_second=10.0)
     headers = {"User-Agent": SEC_USER_AGENT, "Accept-Encoding": "gzip, deflate"}
     loop_started = time_module.monotonic()
@@ -627,7 +630,8 @@ async def run_poller_loop(*, run_seconds: Optional[float] = None) -> None:
         async with httpx.AsyncClient(headers=headers, timeout=120.0) as client:
             ticker_map = await load_sec_ticker_map(client, rate_limiter)
             logger.info(
-                "Live poller started — filing feeds every %ss, Form 4 every %ss",
+                "Live poller started — filing feeds every %ss, Form 4 every %ss; "
+                "scheduled: weekly enrichment Sun 02:00 UTC, earnings sync daily 06:00 UTC",
                 FILING_FEED_INTERVAL_SEC,
                 FORM4_FEED_INTERVAL_SEC,
             )
@@ -667,6 +671,7 @@ async def run_poller_loop(*, run_seconds: Optional[float] = None) -> None:
     finally:
         async with _state_lock:
             _runtime_state.status = "stopped"
+        job_scheduler.shutdown(wait=False)
         await health_runner.cleanup()
         await engine.dispose()
 

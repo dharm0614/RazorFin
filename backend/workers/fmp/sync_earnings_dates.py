@@ -1,4 +1,4 @@
-"""Weekly sync of companies.expected_earnings_date from FMP earnings calendar."""
+"""Daily sync of next_earnings_date for active portfolio/watchlist companies via FMP."""
 
 from __future__ import annotations
 
@@ -6,14 +6,12 @@ import asyncio
 import logging
 from datetime import date, datetime, timedelta, timezone
 
-from arq import cron
-from arq.connections import RedisSettings
 from sqlalchemy import select, update
 
-from backend.app.database import AsyncSessionLocal, engine
+from backend.app.database import AsyncSessionLocal
 from backend.app.models import Company
-from backend.app.redis_client import REDIS_URL
 from backend.workers.fmp.client import FmpClient
+from backend.workers.subscriber_tickers import get_active_subscriber_tickers
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +31,13 @@ def _parse_earnings_date(raw: str | None) -> datetime | None:
         return None
 
 
-async def sync_fmp_earnings_dates() -> int:
+async def sync_earnings_dates() -> int:
+    """Update next_earnings_date for companies in active subscriber portfolios/watchlists."""
+    active_tickers = set(await get_active_subscriber_tickers())
+    if not active_tickers:
+        logger.info("Earnings sync: no active portfolio/watchlist tickers")
+        return 0
+
     today = date.today()
     from_date = today.isoformat()
     to_date = (today + timedelta(days=120)).isoformat()
@@ -48,7 +52,7 @@ async def sync_fmp_earnings_dates() -> int:
     by_ticker: dict[str, datetime] = {}
     for row in rows:
         symbol = str(row.get("symbol") or row.get("ticker") or "").upper()
-        if not symbol:
+        if not symbol or symbol not in active_tickers:
             continue
         ed = _parse_earnings_date(str(row.get("date") or row.get("earningsDate") or ""))
         if not ed:
@@ -74,24 +78,17 @@ async def sync_fmp_earnings_dates() -> int:
             updated += 1
         await session.commit()
 
-    logger.info("FMP earnings calendar sync updated %s companies", updated)
+    logger.info(
+        "FMP earnings calendar sync updated %s of %s active companies",
+        updated,
+        len(active_tickers),
+    )
     return updated
 
 
-async def sync_fmp_earnings_dates_job(ctx: dict) -> int:
-    return await sync_fmp_earnings_dates()
-
-
-class FmpEarningsSyncSettings:
-    """arq worker: python -m arq backend.workers.fmp.sync_earnings_dates.FmpEarningsSyncSettings"""
-
-    functions = [sync_fmp_earnings_dates_job]
-    redis_settings = RedisSettings.from_dsn(REDIS_URL)
-    on_startup = lambda ctx: engine  # noqa: E731
-    cron_jobs = [
-        cron(sync_fmp_earnings_dates_job, weekday=0, hour=6, minute=0),
-    ]
+# Backward-compatible alias
+sync_fmp_earnings_dates = sync_earnings_dates
 
 
 if __name__ == "__main__":
-    asyncio.run(sync_fmp_earnings_dates())
+    asyncio.run(sync_earnings_dates())
