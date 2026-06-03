@@ -235,10 +235,10 @@ def _search_rank(query: str, company: Company) -> tuple[int, str]:
 
 @router.get("/search", response_model=list[CompanySearchResult])
 async def search_companies(
-    q: str = Query("", max_length=100),
     background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    q: str = Query("", max_length=100),
 ) -> list[CompanySearchResult]:
     _ = user
     query = q.strip()
