@@ -435,9 +435,10 @@ async def fetch_key_metrics(ticker: str) -> None:
                         "ic": item.get("interestCoverage"),
                         "dy": item.get("dividendYield"),
                         "pr": item.get("payoutRatio"),
-                        "roe": item.get("roe"),
-                        "roa": item.get("returnOnTangibleAssets"),
-                        "roic": item.get("roic"),
+                        "roe": item.get("returnOnEquity") or item.get("roe"),
+                        "roa": item.get("returnOnAssets")
+                        or item.get("returnOnTangibleAssets"),
+                        "roic": item.get("returnOnInvestedCapital") or item.get("roic"),
                         "roce": item.get("returnOnCapitalEmployed"),
                     },
                 )
@@ -1073,6 +1074,16 @@ def _fmt_pct(value: Any) -> str:
     return f"{num:.1f}%"
 
 
+def _has_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped or stripped.lower() in ("none", "n/a", "null"):
+            return False
+    return True
+
+
 async def get_combined_earnings_history(conn: Any, ticker: str) -> str:
     """
     Map earnings_surprises announcement dates to financial_metrics fiscal periods
@@ -1111,6 +1122,7 @@ async def get_combined_earnings_history(conn: Any, ticker: str) -> str:
                     LIMIT 1
                 ) sp ON true
                 WHERE es.ticker = :ticker
+                  AND es.actual_eps IS NOT NULL
                 ORDER BY es.period_end DESC
                 LIMIT 8
                 """
@@ -1125,49 +1137,47 @@ async def get_combined_earnings_history(conn: Any, ticker: str) -> str:
     lines = ["EARNINGS HISTORY (actual vs estimate with stock reaction):"]
     for r in rows:
         surprise_pct = r.get("surprise_percent")
-        if surprise_pct is not None and float(surprise_pct) > 0:
-            beat_miss = "BEAT"
-        else:
-            beat_miss = "MISSED"
-        surprise_str = (
-            f"{beat_miss} by {abs(float(surprise_pct)):.1f}%"
-            if surprise_pct is not None
-            else "N/A"
-        )
-
-        reaction = r.get("stock_reaction")
-        stock_str = ""
-        if reaction is not None:
-            sign = "+" if float(reaction) > 0 else ""
-            stock_str = f" | Stock {sign}{float(reaction):.1f}% on earnings day"
-
-        revenue = r.get("revenue")
-        revenue_str = _fmt_money(revenue) if revenue is not None else "N/A"
-
         fiscal_end = r.get("fiscal_period_end")
         announced = r.get("announcement_date")
         period_label = str(announced)
         if fiscal_end and fiscal_end != announced:
             period_label = f"{announced} (fiscal Q end {fiscal_end})"
 
+        parts: list[str] = []
         actual = r.get("actual_eps")
         estimated = r.get("estimated_eps")
-        if actual is not None and estimated is not None:
-            eps_part = (
-                f"EPS ${float(actual):.2f} vs Est ${float(estimated):.2f} — {surprise_str}"
+        if _has_value(actual) and _has_value(estimated):
+            parts.append(
+                f"EPS ${float(actual):.2f} vs Est ${float(estimated):.2f}"
             )
-        else:
-            eps_part = f"Earnings — {surprise_str}"
+        elif _has_value(actual):
+            parts.append(f"EPS ${float(actual):.2f}")
 
-        lines.append(
-            f"  {period_label}: {eps_part} | "
-            f"Revenue {revenue_str} | "
-            f"Gross Margin {_fmt_pct(r.get('gross_margin'))} | "
-            f"Net Margin {_fmt_pct(r.get('net_margin'))}"
-            f"{stock_str}"
-        )
+        if _has_value(surprise_pct):
+            beat_miss = "BEAT" if float(surprise_pct) > 0 else "MISSED"
+            parts.append(f"{beat_miss} by {abs(float(surprise_pct)):.1f}%")
 
-    return "\n".join(lines)
+        revenue = r.get("revenue")
+        if _has_value(revenue):
+            parts.append(f"Revenue {_fmt_money(revenue)}")
+
+        gross_margin = r.get("gross_margin")
+        if _has_value(gross_margin):
+            parts.append(f"Gross Margin {_fmt_pct(gross_margin)}")
+
+        net_margin = r.get("net_margin")
+        if _has_value(net_margin):
+            parts.append(f"Net Margin {_fmt_pct(net_margin)}")
+
+        reaction = r.get("stock_reaction")
+        if _has_value(reaction):
+            sign = "+" if float(reaction) > 0 else ""
+            parts.append(f"Stock {sign}{float(reaction):.1f}% on earnings day")
+
+        if parts:
+            lines.append(f"  {period_label}: {' | '.join(parts)}")
+
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 async def get_complete_company_context(ticker: str) -> str:
@@ -1187,18 +1197,39 @@ async def get_complete_company_context(ticker: str) -> str:
         ).mappings().first()
 
         if profile:
-            employees = profile.get("employees")
-            employees_label = f"{employees:,}" if employees else "N/A"
-            mktcap = profile.get("market_cap")
-            mktcap_label = f"${float(mktcap) / 1e9:.1f}B" if mktcap else "N/A"
-            desc = profile.get("description") or ""
-            context_parts.append(
-                f"COMPANY PROFILE: {profile.get('company_name')} ({symbol})\n"
-                f"Sector: {profile.get('sector')} | Industry: {profile.get('industry')}\n"
-                f"CEO: {profile.get('ceo')} | Employees: {employees_label}\n"
-                f"Market Cap: {mktcap_label} | Exchange: {profile.get('exchange')}\n"
-                f"Description: {desc[:500]}..."
-            )
+            profile_lines = [
+                f"COMPANY PROFILE: {profile.get('company_name') or symbol} ({symbol})"
+            ]
+            sector_parts: list[str] = []
+            if _has_value(profile.get("sector")):
+                sector_parts.append(f"Sector: {profile.get('sector')}")
+            if _has_value(profile.get("industry")):
+                sector_parts.append(f"Industry: {profile.get('industry')}")
+            if sector_parts:
+                profile_lines.append(" | ".join(sector_parts))
+
+            detail_parts: list[str] = []
+            if _has_value(profile.get("ceo")):
+                detail_parts.append(f"CEO: {profile.get('ceo')}")
+            if _has_value(profile.get("employees")):
+                detail_parts.append(f"Employees: {int(profile['employees']):,}")
+            if detail_parts:
+                profile_lines.append(" | ".join(detail_parts))
+
+            cap_parts: list[str] = []
+            if _has_value(profile.get("market_cap")):
+                cap_parts.append(
+                    f"Market Cap: ${float(profile['market_cap']) / 1e9:.1f}B"
+                )
+            if _has_value(profile.get("exchange")):
+                cap_parts.append(f"Exchange: {profile.get('exchange')}")
+            if cap_parts:
+                profile_lines.append(" | ".join(cap_parts))
+
+            desc = profile.get("description")
+            if _has_value(desc):
+                profile_lines.append(f"Description: {str(desc)[:500]}...")
+            context_parts.append("\n".join(profile_lines))
 
         combined_earnings = await get_combined_earnings_history(conn, symbol)
         if combined_earnings:
@@ -1220,16 +1251,24 @@ async def get_complete_company_context(ticker: str) -> str:
         if estimates:
             lines = ["ANALYST ESTIMATES (upcoming quarters):"]
             for e in estimates:
-                rev = e.get("estimated_revenue_avg")
-                rev_label = _fmt_money(rev) if rev else "N/A"
-                eps = e.get("estimated_eps_avg")
-                eps_label = f"${float(eps):.2f}" if eps is not None else "N/A"
-                lines.append(
-                    f"  Period ending {e.get('period_end')}:\n"
-                    f"    Est. Revenue: {rev_label} | Est. EPS: {eps_label}\n"
-                    f"    Analysts: {e.get('number_of_analysts') or 'N/A'}"
-                )
-            context_parts.append("\n".join(lines))
+                est_parts: list[str] = []
+                if _has_value(e.get("estimated_revenue_avg")):
+                    est_parts.append(
+                        f"Est. Revenue: {_fmt_money(e.get('estimated_revenue_avg'))}"
+                    )
+                if _has_value(e.get("estimated_eps_avg")):
+                    est_parts.append(
+                        f"Est. EPS: ${float(e['estimated_eps_avg']):.2f}"
+                    )
+                if _has_value(e.get("number_of_analysts")):
+                    est_parts.append(f"Analysts: {e.get('number_of_analysts')}")
+                if est_parts:
+                    lines.append(
+                        f"  Period ending {e.get('period_end')}: "
+                        + " | ".join(est_parts)
+                    )
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         price_row = (
             await conn.execute(
@@ -1246,13 +1285,16 @@ async def get_complete_company_context(ticker: str) -> str:
             )
         ).mappings().first()
 
-        if price_row and price_row.get("close") is not None:
-            chg = price_row.get("change_percent")
-            chg_label = f"{float(chg):.2f}%" if chg is not None else "N/A"
+        if price_row and _has_value(price_row.get("close")):
+            stock_parts = [
+                f"Latest Close: ${float(price_row['close']):.2f} ({price_row['date']})"
+            ]
+            if _has_value(price_row.get("change_percent")):
+                stock_parts.append(
+                    f"Day Change: {float(price_row['change_percent']):.2f}%"
+                )
             context_parts.append(
-                f"RECENT STOCK DATA:\n"
-                f"  Latest Close: ${float(price_row['close']):.2f} ({price_row['date']})\n"
-                f"  Day Change: {chg_label}"
+                "RECENT STOCK DATA:\n  " + " | ".join(stock_parts)
             )
 
         inst_rows = (
@@ -1275,26 +1317,27 @@ async def get_complete_company_context(ticker: str) -> str:
         if inst_rows:
             lines = ["TOP INSTITUTIONAL HOLDERS:"]
             for i in inst_rows:
+                if not _has_value(i.get("investor_name")):
+                    continue
+                inst_parts: list[str] = [str(i.get("investor_name"))]
+                if _has_value(i.get("shares_held")):
+                    inst_parts.append(f"{float(i['shares_held']) / 1e6:.1f}M shares")
                 change_shares = i.get("change_in_shares")
-                if change_shares is not None and float(change_shares) > 0:
-                    direction = "↑"
-                elif change_shares is not None and float(change_shares) < 0:
-                    direction = "↓"
-                else:
-                    direction = "→"
-                shares = i.get("shares_held")
-                shares_label = f"{float(shares) / 1e6:.1f}M" if shares else "N/A"
-                chg_pct = i.get("change_percent")
-                chg_label = (
-                    f"{abs(float(chg_pct)):.1f}%"
-                    if chg_pct is not None
-                    else "0.0%"
-                )
-                lines.append(
-                    f"  {i.get('investor_name')}: {shares_label} shares "
-                    f"{direction} {chg_label} last quarter"
-                )
-            context_parts.append("\n".join(lines))
+                if _has_value(change_shares):
+                    if float(change_shares) > 0:
+                        direction = "↑"
+                    elif float(change_shares) < 0:
+                        direction = "↓"
+                    else:
+                        direction = "→"
+                    inst_parts.append(direction)
+                if _has_value(i.get("change_percent")):
+                    inst_parts.append(
+                        f"{abs(float(i['change_percent'])):.1f}% last quarter"
+                    )
+                lines.append(f"  {' '.join(inst_parts)}")
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         etf_rows = (
             await conn.execute(
@@ -1314,10 +1357,15 @@ async def get_complete_company_context(ticker: str) -> str:
         if etf_rows:
             lines = [f"ETFs WITH EXPOSURE TO {symbol}:"]
             for row in etf_rows:
-                weight = row.get("weight_percentage")
-                weight_label = f"{float(weight):.2f}%" if weight is not None else "N/A"
-                lines.append(f"  {row.get('etf_ticker')}: {weight_label} weight")
-            context_parts.append("\n".join(lines))
+                if _has_value(row.get("etf_ticker")) and _has_value(
+                    row.get("weight_percentage")
+                ):
+                    lines.append(
+                        f"  {row.get('etf_ticker')}: "
+                        f"{float(row['weight_percentage']):.2f}% weight"
+                    )
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         etf_holdings_rows = (
             await conn.execute(
@@ -1337,11 +1385,13 @@ async def get_complete_company_context(ticker: str) -> str:
         if etf_holdings_rows:
             lines = [f"TOP HOLDINGS IN {symbol} (ETF):"]
             for row in etf_holdings_rows:
-                weight = row.get("weight_percentage")
-                weight_label = f"{float(weight):.2f}%" if weight is not None else "N/A"
                 label = row.get("held_ticker") or row.get("name")
-                lines.append(f"  {label}: {weight_label}")
-            context_parts.append("\n".join(lines))
+                if _has_value(label) and _has_value(row.get("weight_percentage")):
+                    lines.append(
+                        f"  {label}: {float(row['weight_percentage']):.2f}%"
+                    )
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         transcript_row = (
             await conn.execute(
@@ -1390,11 +1440,17 @@ async def get_complete_company_context(ticker: str) -> str:
         if targets:
             lines = ["RECENT ANALYST PRICE TARGETS:"]
             for t in targets:
-                lines.append(
-                    f"  {t.get('published_date')} — {t.get('analyst_company')}: "
-                    f"${t.get('price_target')} ({t.get('rating')})"
-                )
-            context_parts.append("\n".join(lines))
+                target_parts: list[str] = [str(t.get("published_date"))]
+                if _has_value(t.get("analyst_company")):
+                    target_parts.append(str(t.get("analyst_company")))
+                if _has_value(t.get("price_target")):
+                    target_parts.append(f"${float(t['price_target']):.2f}")
+                if _has_value(t.get("rating")):
+                    target_parts.append(f"({t.get('rating')})")
+                if len(target_parts) > 1:
+                    lines.append(f"  {' — '.join(target_parts)}")
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         execs = (
             await conn.execute(
@@ -1436,10 +1492,12 @@ async def get_complete_company_context(ticker: str) -> str:
         if segments:
             lines = ["REVENUE SEGMENTS (most recent):"]
             for s in segments:
-                lines.append(
-                    f"  {s.get('segment_name')}: {_fmt_money(s.get('revenue'))}"
-                )
-            context_parts.append("\n".join(lines))
+                if _has_value(s.get("segment_name")) and _has_value(s.get("revenue")):
+                    lines.append(
+                        f"  {s.get('segment_name')}: {_fmt_money(s.get('revenue'))}"
+                    )
+            if len(lines) > 1:
+                context_parts.append("\n".join(lines))
 
         rating = (
             await conn.execute(
@@ -1455,17 +1513,32 @@ async def get_complete_company_context(ticker: str) -> str:
         ).mappings().first()
 
         if rating:
-            context_parts.append(
-                f"ANALYST RATING (as of {rating.get('date')}):\n"
-                f"  Overall: {rating.get('rating')} "
-                f"(Score: {rating.get('rating_score')}/5 — {rating.get('rating_recommendation')})\n"
-                f"  DCF: {rating.get('dcf_recommendation')} | "
-                f"ROE: {rating.get('roe_recommendation')} | "
-                f"ROA: {rating.get('roa_recommendation')}\n"
-                f"  P/E: {rating.get('pe_recommendation')} | "
-                f"P/B: {rating.get('pb_recommendation')} | "
-                f"D/E: {rating.get('de_recommendation')}"
-            )
+            rating_lines = [f"ANALYST RATING (as of {rating.get('date')}):"]
+            overall_parts: list[str] = []
+            if _has_value(rating.get("rating")):
+                overall_parts.append(str(rating.get("rating")))
+            if _has_value(rating.get("rating_score")):
+                overall_parts.append(f"Score {float(rating['rating_score']):.2f}/5")
+            if _has_value(rating.get("rating_recommendation")):
+                overall_parts.append(str(rating.get("rating_recommendation")))
+            if overall_parts:
+                rating_lines.append(f"  Overall: {' — '.join(overall_parts)}")
+
+            sub_scores: list[str] = []
+            for label, key in (
+                ("DCF", "dcf_recommendation"),
+                ("ROE", "roe_recommendation"),
+                ("ROA", "roa_recommendation"),
+                ("P/E", "pe_recommendation"),
+                ("P/B", "pb_recommendation"),
+                ("D/E", "de_recommendation"),
+            ):
+                if _has_value(rating.get(key)):
+                    sub_scores.append(f"{label}: {rating.get(key)}")
+            if sub_scores:
+                rating_lines.append(f"  {' | '.join(sub_scores)}")
+            if len(rating_lines) > 1:
+                context_parts.append("\n".join(rating_lines))
 
     if not context_parts:
         return ""
