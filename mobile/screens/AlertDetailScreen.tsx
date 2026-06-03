@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,7 +8,7 @@ import {
 } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ChevronLeft, Share2 } from 'lucide-react-native';
+import { ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { alerts } from '../api/client';
@@ -83,11 +82,6 @@ export function AlertDetailScreen({ route, navigation }: Props) {
     return highlightRange(newText, activeReceipt);
   }, [activeReceipt, newText]);
 
-  const secUrl =
-    alert?.ticker && alert.ticker.startsWith('CIK')
-      ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${alert.ticker.replace('CIK', '')}`
-      : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&company=${alert?.ticker ?? ''}`;
-
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -113,9 +107,7 @@ export function AlertDetailScreen({ route, navigation }: Props) {
           <ChevronLeft size={24} color={colors.textPrimary} />
         </PressableScale>
         <Text style={styles.navTitle}>{alert.ticker}</Text>
-        <PressableScale style={styles.navBtn} onPress={() => Linking.openURL(secUrl)}>
-          <Share2 size={20} color={colors.textPrimary} />
-        </PressableScale>
+        <View style={styles.navBtn} />
       </View>
 
       <ScrollView
@@ -173,12 +165,6 @@ export function AlertDetailScreen({ route, navigation }: Props) {
         )}
 
         <View style={styles.btnRow}>
-          <PressableScale
-            style={styles.outlineBtn}
-            onPress={() => Linking.openURL(secUrl)}
-          >
-            <Text style={styles.outlineBtnText}>View Original Filing</Text>
-          </PressableScale>
           <PressableScale
             style={styles.primaryBtn}
             onPress={() => {
@@ -339,25 +325,10 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   btnRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
     marginHorizontal: spacing.base,
   },
-  outlineBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  outlineBtnText: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.accentGreen,
-  },
   primaryBtn: {
-    flex: 1,
+    width: '100%',
     backgroundColor: colors.accentGreen,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

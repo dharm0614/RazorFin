@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -64,8 +63,6 @@ export function FilingDetailScreen({ route, navigation }: Props) {
     return highlightRange(filingText, activeReceipt);
   }, [activeReceipt, filingText]);
 
-  const secUrl = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&company=${ticker}`;
-
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -91,9 +88,7 @@ export function FilingDetailScreen({ route, navigation }: Props) {
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
         </PressableScale>
         <Text style={styles.navTitle}>{filing.ticker}</Text>
-        <PressableScale style={styles.navBtn} onPress={() => Linking.openURL(secUrl)}>
-          <Ionicons name="share-outline" size={22} color={colors.textPrimary} />
-        </PressableScale>
+        <View style={styles.navBtn} />
       </View>
 
       <ScrollView
@@ -132,9 +127,6 @@ export function FilingDetailScreen({ route, navigation }: Props) {
         </View>
 
         <View style={styles.btnRow}>
-          <PressableScale style={styles.outlineBtn} onPress={() => Linking.openURL(secUrl)}>
-            <Text style={styles.outlineBtnText}>View Original Filing</Text>
-          </PressableScale>
           <PressableScale
             style={styles.primaryBtn}
             onPress={() => {
@@ -253,25 +245,10 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   btnRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
     marginHorizontal: spacing.base,
   },
-  outlineBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  outlineBtnText: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.primaryDark,
-  },
   primaryBtn: {
-    flex: 1,
+    width: '100%',
     backgroundColor: colors.primaryDark,
     borderRadius: radius.md,
     paddingVertical: spacing.md,
