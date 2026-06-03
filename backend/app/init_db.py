@@ -375,6 +375,58 @@ async def ensure_schema_updates() -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS institutional_ownership (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            ticker VARCHAR(20) NOT NULL,
+            reported_date DATE NOT NULL,
+            investor_name VARCHAR(255) NOT NULL,
+            shares_held BIGINT,
+            date_reported DATE,
+            change_in_shares BIGINT,
+            change_percent DECIMAL(10,4),
+            shares_percent_of_portfolio DECIMAL(10,4),
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE(ticker, reported_date, investor_name)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_institutional_ownership_ticker ON institutional_ownership (ticker)",
+        """
+        CREATE TABLE IF NOT EXISTS stock_prices (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            ticker VARCHAR(20) NOT NULL,
+            date DATE NOT NULL,
+            open DECIMAL(12,4),
+            high DECIMAL(12,4),
+            low DECIMAL(12,4),
+            close DECIMAL(12,4),
+            adjusted_close DECIMAL(12,4),
+            volume BIGINT,
+            change_percent DECIMAL(8,4),
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE(ticker, date)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_stock_prices_ticker_date ON stock_prices (ticker, date DESC)",
+        """
+        CREATE TABLE IF NOT EXISTS etf_holdings (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            etf_ticker VARCHAR(20) NOT NULL,
+            held_ticker VARCHAR(20),
+            name VARCHAR(255),
+            shares_number BIGINT,
+            weight_percentage DECIMAL(8,4),
+            market_value BIGINT,
+            updated_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE(etf_ticker, held_ticker)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_etf_holdings_etf ON etf_holdings (etf_ticker)",
+        "CREATE INDEX IF NOT EXISTS ix_etf_holdings_held ON etf_holdings (held_ticker)",
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS ix_transcripts_ticker_fiscal
+            ON transcripts (ticker, fiscal_year, fiscal_quarter)
+        """,
+        """
         CREATE TABLE IF NOT EXISTS analyst_ratings (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             ticker VARCHAR(20) NOT NULL,

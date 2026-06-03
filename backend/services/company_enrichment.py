@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 
 import httpx
@@ -113,6 +113,10 @@ async def enrich_company_completely(ticker: str) -> None:
         fetch_revenue_segments(symbol),
         fetch_executives(symbol),
         fetch_analyst_ratings(symbol),
+        fetch_institutional_ownership(symbol),
+        fetch_historical_prices(symbol),
+        fetch_structured_transcripts(symbol),
+        fetch_etf_holdings(symbol),
     ]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for idx, result in enumerate(results):
@@ -738,7 +742,302 @@ async def fetch_analyst_ratings(ticker: str) -> None:
                     },
                 )
             except Exception:
-                logger.debug("Skipped rating row for %s", ticker, exc_info=True)
+                logger.debug("Skipped rating row for %s", exc_info=True)
+
+
+def _institutional_year_quarter() -> tuple[int, int]:
+    """Most recent quarter typically available in 13F analytics."""
+    today = date.today()
+    month = today.month
+    q = (month - 1) // 3 + 1
+    if q == 1:
+        return today.year - 1, 4
+    return today.year, q - 1
+
+
+def _parse_fiscal_quarter(period: Any) -> Optional[str]:
+    """Normalize to Q1–Q4 strings to match existing transcripts rows."""
+    if period is None:
+        return None
+    label = str(period).upper().strip()
+    if label.startswith("Q") and len(label) >= 2:
+        try:
+            qnum = int(label[1:])
+            if 1 <= qnum <= 4:
+                return f"Q{qnum}"
+        except ValueError:
+            return None
+    return None
+
+
+async def fetch_institutional_ownership(ticker: str) -> None:
+    year, quarter = _institutional_year_quarter()
+    async with httpx.AsyncClient() as client:
+        data = _as_list(
+            await fmp_get(
+                client,
+                "institutional-ownership/extract-analytics/holder",
+                symbol=ticker,
+                params={"year": year, "quarter": quarter, "limit": 20},
+            )
+        )
+        if not data:
+            year, quarter = year - 1, 4
+            data = _as_list(
+                await fmp_get(
+                    client,
+                    "institutional-ownership/extract-analytics/holder",
+                    symbol=ticker,
+                    params={"year": year, "quarter": quarter, "limit": 20},
+                )
+            )
+        if not data:
+            return
+
+        async with engine.begin() as conn:
+            for item in data:
+                reported = _safe_date(item.get("date"))
+                investor = item.get("investorName")
+                if not reported or not investor:
+                    continue
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO institutional_ownership (
+                                ticker, reported_date, investor_name,
+                                shares_held, date_reported, change_in_shares,
+                                change_percent, shares_percent_of_portfolio
+                            ) VALUES (
+                                :ticker, :reported_date, :investor,
+                                :shares, :date_rep, :change_shares,
+                                :change_pct, :pct_portfolio
+                            )
+                            ON CONFLICT (ticker, reported_date, investor_name)
+                            DO UPDATE SET
+                                shares_held = EXCLUDED.shares_held,
+                                change_in_shares = EXCLUDED.change_in_shares,
+                                change_percent = EXCLUDED.change_percent
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "reported_date": reported,
+                            "investor": investor[:255],
+                            "shares": item.get("sharesNumber"),
+                            "date_rep": _safe_date(item.get("filingDate")),
+                            "change_shares": item.get("changeInSharesNumber"),
+                            "change_pct": item.get("changeInSharesNumberPercentage"),
+                            "pct_portfolio": item.get("ownership") or item.get("weight"),
+                        },
+                    )
+                except Exception:
+                    logger.debug(
+                        "Skipped institutional row for %s", ticker, exc_info=True
+                    )
+
+
+async def fetch_historical_prices(ticker: str) -> None:
+    from_date = (date.today() - timedelta(days=730)).isoformat()
+    async with httpx.AsyncClient() as client:
+        data = await fmp_get(
+            client,
+            "historical-price-eod/full",
+            symbol=ticker,
+            params={"from": from_date},
+        )
+        rows = _as_list(data)
+        if not rows:
+            return
+
+        async with engine.begin() as conn:
+            for item in rows:
+                price_date = _safe_date(item.get("date"))
+                if not price_date:
+                    continue
+                close = item.get("close")
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO stock_prices (
+                                ticker, date, open, high, low,
+                                close, adjusted_close, volume, change_percent
+                            ) VALUES (
+                                :ticker, :date, :open, :high, :low,
+                                :close, :adj_close, :volume, :change_pct
+                            )
+                            ON CONFLICT (ticker, date) DO UPDATE SET
+                                adjusted_close = EXCLUDED.adjusted_close,
+                                close = EXCLUDED.close,
+                                volume = EXCLUDED.volume,
+                                change_percent = EXCLUDED.change_percent
+                            """
+                        ),
+                        {
+                            "ticker": ticker,
+                            "date": price_date,
+                            "open": item.get("open"),
+                            "high": item.get("high"),
+                            "low": item.get("low"),
+                            "close": close,
+                            "adj_close": item.get("adjClose") or close,
+                            "volume": item.get("volume"),
+                            "change_pct": item.get("changePercent") or item.get("change"),
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped price row for %s", ticker, exc_info=True)
+
+
+async def fetch_structured_transcripts(ticker: str) -> None:
+    """Store FMP structured earnings transcripts in the transcripts table."""
+    current_year = date.today().year
+    years = [current_year, current_year - 1, current_year - 2]
+
+    async with httpx.AsyncClient() as client:
+        async with engine.begin() as conn:
+            for year in years:
+                for quarter in (1, 2, 3, 4):
+                    data = _as_list(
+                        await fmp_get(
+                            client,
+                            "earning-call-transcript",
+                            symbol=ticker,
+                            params={"year": year, "quarter": quarter},
+                        )
+                    )
+                    if not data:
+                        continue
+                    item = data[0]
+                    content = item.get("content")
+                    if not content:
+                        continue
+                    fiscal_q = _parse_fiscal_quarter(item.get("period")) or f"Q{quarter}"
+                    earnings_dt = _safe_date(item.get("date"))
+                    try:
+                        await conn.execute(
+                            text(
+                                """
+                                INSERT INTO transcripts (
+                                    id, ticker, fiscal_year, fiscal_quarter,
+                                    earnings_date, raw_text, call_type,
+                                    processing_status, source
+                                ) VALUES (
+                                    gen_random_uuid(), :ticker, :year, :quarter,
+                                    :earnings_date, :content, 'earnings',
+                                    'complete', 'fmp_structured'
+                                )
+                                ON CONFLICT (ticker, fiscal_year, fiscal_quarter)
+                                DO UPDATE SET
+                                    raw_text = EXCLUDED.raw_text,
+                                    earnings_date = EXCLUDED.earnings_date,
+                                    source = 'fmp_structured',
+                                    processing_status = 'complete'
+                                """
+                            ),
+                            {
+                                "ticker": ticker,
+                                "year": int(item.get("year") or year),
+                                "quarter": fiscal_q,
+                                "earnings_date": earnings_dt,
+                                "content": str(content)[:500_000],
+                            },
+                        )
+                    except Exception:
+                        logger.debug(
+                            "Skipped transcript %s %s Q%s",
+                            ticker,
+                            year,
+                            quarter,
+                            exc_info=True,
+                        )
+
+
+async def fetch_etf_holdings(ticker: str) -> None:
+    async with httpx.AsyncClient() as client:
+        exposure = _as_list(
+            await fmp_get(client, "etf/asset-exposure", symbol=ticker, params={"limit": 50})
+        )
+        profile_rows = _as_list(await fmp_get(client, "profile", symbol=ticker))
+        is_etf = bool(profile_rows and profile_rows[0].get("isEtf"))
+
+        async with engine.begin() as conn:
+            for item in exposure:
+                etf_symbol = (item.get("symbol") or "").upper()
+                if not etf_symbol:
+                    continue
+                try:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO etf_holdings (
+                                etf_ticker, held_ticker, name,
+                                shares_number, weight_percentage, market_value, updated_at
+                            ) VALUES (
+                                :etf, :held, :name,
+                                :shares, :weight, :value, NOW()
+                            )
+                            ON CONFLICT (etf_ticker, held_ticker) DO UPDATE SET
+                                weight_percentage = EXCLUDED.weight_percentage,
+                                market_value = EXCLUDED.market_value,
+                                shares_number = EXCLUDED.shares_number,
+                                updated_at = NOW()
+                            """
+                        ),
+                        {
+                            "etf": etf_symbol,
+                            "held": ticker,
+                            "name": etf_symbol,
+                            "shares": item.get("sharesNumber"),
+                            "weight": item.get("weightPercentage"),
+                            "value": _int_or_none(item.get("marketValue")),
+                        },
+                    )
+                except Exception:
+                    logger.debug("Skipped ETF exposure row for %s", ticker, exc_info=True)
+
+            if is_etf:
+                holdings = _as_list(
+                    await fmp_get(
+                        client, "etf/holdings", symbol=ticker, params={"limit": 50}
+                    )
+                )
+                for item in holdings:
+                    held = (item.get("asset") or item.get("symbol") or "").upper()
+                    if not held:
+                        continue
+                    try:
+                        await conn.execute(
+                            text(
+                                """
+                                INSERT INTO etf_holdings (
+                                    etf_ticker, held_ticker, name,
+                                    shares_number, weight_percentage, market_value, updated_at
+                                ) VALUES (
+                                    :etf, :held, :name,
+                                    :shares, :weight, :value, NOW()
+                                )
+                                ON CONFLICT (etf_ticker, held_ticker) DO UPDATE SET
+                                    weight_percentage = EXCLUDED.weight_percentage,
+                                    market_value = EXCLUDED.market_value,
+                                    shares_number = EXCLUDED.shares_number,
+                                    updated_at = NOW()
+                            """
+                            ),
+                            {
+                                "etf": ticker,
+                                "held": held,
+                                "name": item.get("name"),
+                                "shares": item.get("sharesNumber"),
+                                "weight": item.get("weightPercentage"),
+                                "value": _int_or_none(item.get("marketValue")),
+                            },
+                        )
+                    except Exception:
+                        logger.debug(
+                            "Skipped ETF constituent for %s", ticker, exc_info=True
+                        )
 
 
 def _fmt_money(value: Any, billions: bool = True) -> str:
@@ -890,6 +1189,197 @@ async def get_complete_company_context(ticker: str) -> str:
                     else f"  {s.get('period_end')}: surprise data available"
                 )
             context_parts.append("\n".join(lines))
+
+        earnings_with_prices = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT
+                        es.period_end,
+                        es.actual_eps,
+                        es.estimated_eps,
+                        es.surprise_percent,
+                        sp.change_percent AS price_reaction
+                    FROM earnings_surprises es
+                    LEFT JOIN stock_prices sp
+                        ON sp.ticker = es.ticker AND sp.date = es.period_end
+                    WHERE es.ticker = :ticker
+                    ORDER BY es.period_end DESC
+                    LIMIT 4
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if earnings_with_prices:
+            lines = ["EARNINGS RESULTS WITH STOCK REACTION:"]
+            for e in earnings_with_prices:
+                surprise_pct = e.get("surprise_percent")
+                beat_miss = (
+                    "BEAT"
+                    if surprise_pct is not None and float(surprise_pct) > 0
+                    else "MISSED"
+                )
+                pct_label = (
+                    f"{abs(float(surprise_pct)):.1f}%"
+                    if surprise_pct is not None
+                    else "N/A"
+                )
+                price_move = ""
+                reaction = e.get("price_reaction")
+                if reaction is not None:
+                    sign = "+" if float(reaction) > 0 else ""
+                    price_move = (
+                        f" | Stock {sign}{float(reaction):.1f}% on earnings day"
+                    )
+                lines.append(
+                    f"  {e.get('period_end')}: {beat_miss} by {pct_label}{price_move}"
+                )
+            context_parts.append("\n".join(lines))
+
+        price_row = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT date, close, change_percent
+                    FROM stock_prices
+                    WHERE ticker = :ticker
+                    ORDER BY date DESC
+                    LIMIT 1
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().first()
+
+        if price_row and price_row.get("close") is not None:
+            chg = price_row.get("change_percent")
+            chg_label = f"{float(chg):.2f}%" if chg is not None else "N/A"
+            context_parts.append(
+                f"RECENT STOCK DATA:\n"
+                f"  Latest Close: ${float(price_row['close']):.2f} ({price_row['date']})\n"
+                f"  Day Change: {chg_label}"
+            )
+
+        inst_rows = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT ON (investor_name)
+                        investor_name, shares_held, change_in_shares,
+                        change_percent, reported_date
+                    FROM institutional_ownership
+                    WHERE ticker = :ticker
+                    ORDER BY investor_name, reported_date DESC
+                    LIMIT 10
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if inst_rows:
+            lines = ["TOP INSTITUTIONAL HOLDERS:"]
+            for i in inst_rows:
+                change_shares = i.get("change_in_shares")
+                if change_shares is not None and float(change_shares) > 0:
+                    direction = "↑"
+                elif change_shares is not None and float(change_shares) < 0:
+                    direction = "↓"
+                else:
+                    direction = "→"
+                shares = i.get("shares_held")
+                shares_label = f"{float(shares) / 1e6:.1f}M" if shares else "N/A"
+                chg_pct = i.get("change_percent")
+                chg_label = (
+                    f"{abs(float(chg_pct)):.1f}%"
+                    if chg_pct is not None
+                    else "0.0%"
+                )
+                lines.append(
+                    f"  {i.get('investor_name')}: {shares_label} shares "
+                    f"{direction} {chg_label} last quarter"
+                )
+            context_parts.append("\n".join(lines))
+
+        etf_rows = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT etf_ticker, weight_percentage, market_value
+                    FROM etf_holdings
+                    WHERE held_ticker = :ticker
+                    ORDER BY weight_percentage DESC NULLS LAST
+                    LIMIT 8
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if etf_rows:
+            lines = [f"ETFs WITH EXPOSURE TO {symbol}:"]
+            for row in etf_rows:
+                weight = row.get("weight_percentage")
+                weight_label = f"{float(weight):.2f}%" if weight is not None else "N/A"
+                lines.append(f"  {row.get('etf_ticker')}: {weight_label} weight")
+            context_parts.append("\n".join(lines))
+
+        etf_holdings_rows = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT held_ticker, name, weight_percentage
+                    FROM etf_holdings
+                    WHERE etf_ticker = :ticker
+                    ORDER BY weight_percentage DESC NULLS LAST
+                    LIMIT 10
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().all()
+
+        if etf_holdings_rows:
+            lines = [f"TOP HOLDINGS IN {symbol} (ETF):"]
+            for row in etf_holdings_rows:
+                weight = row.get("weight_percentage")
+                weight_label = f"{float(weight):.2f}%" if weight is not None else "N/A"
+                label = row.get("held_ticker") or row.get("name")
+                lines.append(f"  {label}: {weight_label}")
+            context_parts.append("\n".join(lines))
+
+        transcript_row = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT fiscal_year, fiscal_quarter, earnings_date, source
+                    FROM transcripts
+                    WHERE ticker = :ticker
+                      AND source IN ('fmp_structured', 'fmp')
+                      AND raw_text IS NOT NULL
+                    ORDER BY earnings_date DESC NULLS LAST
+                    LIMIT 1
+                    """
+                ),
+                {"ticker": symbol},
+            )
+        ).mappings().first()
+
+        if transcript_row:
+            fq = transcript_row.get("fiscal_quarter")
+            quarter_label = (
+                str(fq)
+                if fq and str(fq).upper().startswith("Q")
+                else f"Q{fq}"
+            )
+            context_parts.append(
+                f"STRUCTURED EARNINGS TRANSCRIPT (FMP):\n"
+                f"  Latest: FY{transcript_row.get('fiscal_year')} "
+                f"{quarter_label} "
+                f"({transcript_row.get('earnings_date')}) available in database"
+            )
 
         targets = (
             await conn.execute(
