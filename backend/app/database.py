@@ -37,12 +37,12 @@ def _to_asyncpg_url(url: str) -> str:
 
 ASYNC_DATABASE_URL = _to_asyncpg_url(DATABASE_URL)
 
-# Shared pool limits (per process). With 2 parallel seed shards: up to ~30 connections
-# (2 × (pool_size + max_overflow)) vs 4 shards × 30 previously overloading Postgres.
-DB_POOL_SIZE = 5
-DB_MAX_OVERFLOW = 10
-DB_POOL_TIMEOUT = 30
-DB_POOL_RECYCLE = 1800
+# Shared pool limits (per process). Enrichment runs 3 tickers in parallel with
+# sequential DB writes per ticker (~3 connections). Bulk re-seeds may run alone.
+DB_POOL_SIZE = 20
+DB_MAX_OVERFLOW = 40
+DB_POOL_TIMEOUT = 60
+DB_POOL_RECYCLE = 3600
 DB_WRITE_BREATHING_SEC = 0.5
 
 engine: AsyncEngine = create_async_engine(

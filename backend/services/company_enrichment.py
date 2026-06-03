@@ -103,25 +103,34 @@ async def enrich_company_completely(ticker: str) -> None:
         return
     logger.info("Starting complete enrichment for %s", symbol)
 
-    tasks = [
-        fetch_company_profile(symbol),
-        fetch_financial_statements(symbol),
-        fetch_key_metrics(symbol),
-        fetch_analyst_estimates(symbol),
-        fetch_price_targets(symbol),
-        fetch_earnings_surprises(symbol),
-        fetch_revenue_segments(symbol),
-        fetch_executives(symbol),
-        fetch_analyst_ratings(symbol),
-        fetch_institutional_ownership(symbol),
-        fetch_historical_prices(symbol),
-        fetch_structured_transcripts(symbol),
-        fetch_etf_holdings(symbol),
-    ]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    for idx, result in enumerate(results):
-        if isinstance(result, Exception):
-            logger.warning("Enrichment task %s failed for %s: %s", idx, symbol, result)
+    # Run FMP fetch+write tasks sequentially so only one DB transaction is active
+    # per ticker at a time (avoids QueuePool exhaustion during batch seeds).
+    writers = (
+        fetch_company_profile,
+        fetch_financial_statements,
+        fetch_key_metrics,
+        fetch_analyst_estimates,
+        fetch_price_targets,
+        fetch_earnings_surprises,
+        fetch_revenue_segments,
+        fetch_executives,
+        fetch_analyst_ratings,
+        fetch_institutional_ownership,
+        fetch_historical_prices,
+        fetch_structured_transcripts,
+        fetch_etf_holdings,
+    )
+    for idx, writer in enumerate(writers):
+        try:
+            await writer(symbol)
+        except Exception as exc:
+            logger.warning(
+                "Enrichment task %s (%s) failed for %s: %s",
+                idx,
+                writer.__name__,
+                symbol,
+                exc,
+            )
 
     logger.info("Complete enrichment finished for %s", symbol)
 

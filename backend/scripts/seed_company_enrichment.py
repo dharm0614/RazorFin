@@ -12,8 +12,8 @@ from backend.services.company_enrichment import enrich_company_completely
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 10
-BATCH_DELAY_SEC = 1.0
+BATCH_SIZE = 3
+BATCH_DELAY_SEC = 1.5
 
 
 async def main() -> None:
