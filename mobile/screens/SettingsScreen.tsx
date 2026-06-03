@@ -10,16 +10,12 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as InAppPurchases from 'expo-in-app-purchases';
-import * as Clipboard from 'expo-clipboard';
-
 import { subscriptions } from '../api/client';
 import { PRIVACY_URL, TERMS_URL } from '../config';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { PressableScale } from '../components/ui/PressableScale';
-import { hapticMedium } from '../utils/haptics';
-import { initIAP, restorePurchases } from '../services/iap';
+import { IAP_RESPONSE_OK, initIAP, restorePurchases } from '../services/iap';
 import { navigationRef } from '../navigation/navigationRef';
 
 function Group({ children }: { children: React.ReactNode }) {
@@ -76,14 +72,6 @@ export function SettingsScreen() {
   const [earningsAlerts, setEarningsAlerts] = useState(true);
   const [restoring, setRestoring] = useState(false);
 
-  const copyReferral = async () => {
-    if (userProfile?.referral_code) {
-      await Clipboard.setStringAsync(userProfile.referral_code);
-      void hapticMedium();
-      Alert.alert('Copied', 'Referral code copied to clipboard.');
-    }
-  };
-
   const onSignOut = () => {
     Alert.alert('Sign out', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
@@ -135,7 +123,7 @@ export function SettingsScreen() {
     try {
       await initIAP();
       const { responseCode, results } = await restorePurchases();
-      if (responseCode !== InAppPurchases.IAPResponseCode.OK || !results?.length) {
+      if (responseCode !== IAP_RESPONSE_OK || !results?.length) {
         Alert.alert('Restore', 'No purchases to restore.');
         return;
       }
@@ -186,7 +174,20 @@ export function SettingsScreen() {
           label={restoring ? 'Restoring…' : 'Restore Purchases'}
           onPress={onRestorePurchases}
         />
-        <LinkRow label="Manage Subscription" onPress={() => Linking.openURL('https://apps.apple.com/account/subscriptions')} last />
+        <LinkRow label="Manage Subscription" onPress={() => Linking.openURL('https://apps.apple.com/account/subscriptions')} />
+        <PressableScale
+          style={[styles.referralRow, styles.rowBorder]}
+          onPress={() => navigationRef.navigate('Referral')}
+        >
+          <View style={styles.referralIcon}>
+            <Ionicons name="gift-outline" size={18} color={colors.accentGreen} />
+          </View>
+          <View style={styles.referralCopy}>
+            <Text style={styles.referralTitle}>Refer a Friend</Text>
+            <Text style={styles.referralSubtitle}>Give a free month, get a free month</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+        </PressableScale>
       </Group>
 
       {userProfile?.plan_type === 'gold' && (
@@ -207,18 +208,6 @@ export function SettingsScreen() {
           </Group>
         </>
       )}
-
-      <Text style={styles.sectionHeader}>Referral</Text>
-      <View style={styles.referralBox}>
-        <Text style={styles.referralCode}>{userProfile?.referral_code ?? '—'}</Text>
-        <PressableScale onPress={copyReferral}>
-          <Text style={styles.copyText}>Copy</Text>
-        </PressableScale>
-      </View>
-      <Text style={styles.referralMeta}>
-        Active referrals: {userProfile?.active_referral_count ?? 0} · Discount:{' '}
-        {userProfile?.discount_percentage ?? 0}%
-      </Text>
 
       <Text style={styles.sectionHeader}>Alerts</Text>
       <Group>
@@ -329,6 +318,32 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   rowLabel: { ...typography.body },
+  referralRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.base,
+    minHeight: 56,
+  },
+  referralIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0, 210, 106, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+  },
+  referralCopy: { flex: 1 },
+  referralTitle: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  referralSubtitle: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    marginTop: 2,
+  },
   referralBox: {
     flexDirection: 'row',
     alignItems: 'center',

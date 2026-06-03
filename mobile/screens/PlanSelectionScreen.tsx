@@ -7,7 +7,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as InAppPurchases from 'expo-in-app-purchases';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +20,7 @@ import { hasActiveSubscription } from '../utils/subscription';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
 import {
+  IAP_RESPONSE_OK,
   initIAP,
   loadProducts,
   purchaseProduct,
@@ -46,24 +46,27 @@ const PLANS: Array<{
     key: 'gold',
     productId: IAP_PRODUCTS.GOLD_MONTHLY,
     name: 'Gold',
-    price: '$49.99',
+    price: '$19.99',
     features: [
-      '15 companies monitored',
-      '100 AI queries per month',
-      'Real-time filing alerts',
-      'Receipts UI',
+      'Monitor up to 15 companies',
+      'Real-time SEC filing alerts',
+      'AI chat with filing context',
+      'Pre-earnings briefs',
+      'Insider activity tracking',
+      '14-day free trial',
     ],
   },
   {
     key: 'platinum',
     productId: IAP_PRODUCTS.PLATINUM_MONTHLY,
     name: 'Platinum',
-    price: '$119.99',
+    price: '$49.99',
     badge: 'Most Popular',
     features: [
       'Unlimited companies',
+      'Everything in Gold',
       'Unlimited AI queries',
-      'All Gold features',
+      'Decision support analysis',
       'Priority processing',
     ],
   },
@@ -111,7 +114,7 @@ export function PlanSelectionScreen({ route, navigation }: Props) {
       await loadProducts();
 
       setPurchaseListener(
-        async (receipt, productId) => {
+        async (receipt: string, productId: string) => {
           try {
             await subscriptions.verifyAppleReceipt(receipt, productId);
             await afterSubscriptionActivated(refreshUser, completeTrialAndResume);
@@ -134,9 +137,24 @@ export function PlanSelectionScreen({ route, navigation }: Props) {
     })();
   }, [completeTrialAndResume, finishAndExit, refreshUser]);
 
+  const navigateToHome = useCallback(async () => {
+    setLoadingPlan(null);
+    await finishAndExit();
+  }, [finishAndExit]);
+
   const onStartTrial = async (plan: PlanKey, productId: string) => {
     setErrorMessage(null);
     setLoadingPlan(plan);
+
+    if (__DEV__) {
+      Alert.alert(
+        'Dev Mode',
+        'Purchase simulated. In production this triggers Apple payment sheet.',
+        [{ text: 'Continue', onPress: () => void navigateToHome() }]
+      );
+      return;
+    }
+
     try {
       await purchaseProduct(productId);
     } catch {
@@ -150,7 +168,7 @@ export function PlanSelectionScreen({ route, navigation }: Props) {
     setErrorMessage(null);
     try {
       const { responseCode, results } = await restorePurchases();
-      if (responseCode !== InAppPurchases.IAPResponseCode.OK || !results?.length) {
+      if (responseCode !== IAP_RESPONSE_OK || !results?.length) {
         Alert.alert('Restore', 'No purchases to restore.');
         return;
       }

@@ -104,14 +104,14 @@ export function TrialBottomSheet({
           <View style={styles.planRow}>
             <PlanCard
               title="RazorFin Gold"
-              price="$50"
+              price="$19.99"
               period="/month"
               selected={selectedPlan === 'gold'}
               onPress={() => onSelectPlan('gold')}
             />
             <PlanCard
               title="RazorFin Platinum"
-              price="$120"
+              price="$49.99"
               period="/month"
               selected={selectedPlan === 'platinum'}
               onPress={() => onSelectPlan('platinum')}

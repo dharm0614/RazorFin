@@ -21,6 +21,7 @@ from backend.app.api import (
     insider_routes,
     plaid_routes,
     portfolio_routes,
+    referral_routes,
     subscription_routes,
     user_routes,
     watchlist_routes,
@@ -59,6 +60,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_routes.router, prefix="/auth")
+app.include_router(referral_routes.router)
 app.include_router(subscription_routes.router, prefix="/subscriptions")
 app.include_router(subscription_routes.webhook_router, prefix="/webhooks")
 app.include_router(plaid_routes.router, prefix="/plaid")

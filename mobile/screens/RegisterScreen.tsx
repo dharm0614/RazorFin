@@ -12,6 +12,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
+import { referral } from '../api/client';
 import { COLORS } from '../config';
 import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../navigation/types';
@@ -98,6 +99,14 @@ export function RegisterScreen({ navigation }: Props) {
         last_name: lastName.trim(),
         date_of_birth: formatDateISO(dateOfBirth),
       });
+
+      if (referralCode.trim()) {
+        try {
+          await referral.apply(referralCode.trim());
+        } catch (error) {
+          console.log('Referral apply failed:', error);
+        }
+      }
     } catch (error) {
       if (isEmailAlreadyRegisteredError(error)) {
         setEmailError('duplicate');
@@ -208,6 +217,21 @@ export function RegisterScreen({ navigation }: Props) {
           <Text style={styles.toggle}>{showPassword ? 'Hide' : 'Show'} passwords</Text>
         </TouchableOpacity>
 
+        <TouchableOpacity onPress={() => setShowReferralInput((v) => !v)}>
+          <Text style={styles.referralToggle}>
+            {showReferralInput ? 'Hide referral code' : 'Have a referral code?'}
+          </Text>
+        </TouchableOpacity>
+        {showReferralInput ? (
+          <TextInput
+            style={styles.input}
+            placeholder="RAZOR code (optional)"
+            autoCapitalize="characters"
+            value={referralCode}
+            onChangeText={setReferralCode}
+          />
+        ) : null}
+
         <Text style={styles.fieldLabel}>Date of birth</Text>
         <TouchableOpacity style={styles.input} onPress={() => setShowDatePicker(true)}>
           <Text style={styles.dateText}>{formatDateDisplay(dateOfBirth)}</Text>
@@ -285,6 +309,11 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   toggle: { color: COLORS.primary, textAlign: 'right', marginBottom: 14, fontWeight: '600' },
+  referralToggle: {
+    color: COLORS.primary,
+    fontWeight: '600',
+    marginBottom: 10,
+  },
   dateText: { fontSize: 16, color: COLORS.text },
   doneDate: { color: COLORS.primary, textAlign: 'right', marginBottom: 12, fontWeight: '600' },
   btn: {

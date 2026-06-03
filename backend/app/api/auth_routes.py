@@ -91,7 +91,8 @@ class RegisterDeviceResponse(BaseModel):
 
 
 def _generate_referral_code() -> str:
-    return "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(8))
+    suffix = "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(6))
+    return f"RAZOR{suffix}"
 
 
 def _generate_verification_token() -> str:

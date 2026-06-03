@@ -48,8 +48,8 @@ Every AI answer links directly to the exact sentence in the original filing. Tap
 
 PRICING
 • 14-day free trial for all new subscribers
-• Gold — $50/month: portfolio monitoring, filing alerts, health scores, AI query credits
-• Platinum — $120/month: unlimited AI queries and priority features
+• Gold — $19.99/month: portfolio monitoring, filing alerts, health scores, AI query credits
+• Platinum — $49.99/month: unlimited AI queries and priority features
 
 IMPORTANT DISCLAIMER
 RazorFin provides financial information sourced from public SEC filings and market data. This is not investment advice. RazorFin does not recommend buying or selling any security. All investment decisions are your own. Past performance does not guarantee future results.

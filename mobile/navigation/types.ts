@@ -68,6 +68,7 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   PlanSelection: { fromOnboarding?: boolean } | undefined;
   Settings: undefined;
+  Referral: undefined;
   Archive: undefined;
   EarningsCalendar: undefined;
   EarningsBrief: { ticker: string };

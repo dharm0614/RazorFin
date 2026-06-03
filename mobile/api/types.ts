@@ -19,6 +19,16 @@ export interface MeResponse {
   created_at: string;
 }
 
+export interface ReferralStats {
+  code: string;
+  referral_link: string;
+  total_referrals: number;
+  completed_referrals: number;
+  pending_referrals: number;
+  months_credited: number;
+  months_available: number;
+}
+
 export interface ApplyReferralResponse {
   applied_discount_percentage?: number;
   platinum_access_granted?: boolean;

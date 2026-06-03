@@ -5,6 +5,7 @@ import { API_BASE_URL } from '../config';
 import { navigateToLogin } from '../navigation/navigationRef';
 import type {
   ApplyReferralResponse,
+  ReferralStats,
   AddCompanyResponse,
   AlertDetail,
   AlertListResponse,
@@ -552,6 +553,26 @@ export const plaid = {
     const { data } = await api.post<{ success: boolean }>('/plaid/exchange', {
       public_token: publicToken,
     });
+    return data;
+  },
+};
+
+export const referral = {
+  async getStats(): Promise<ReferralStats> {
+    const { data } = await api.get<ReferralStats>('/referral/stats');
+    return data;
+  },
+
+  async apply(code: string): Promise<{ success: boolean; referrer_id?: string }> {
+    const { data } = await api.post<{ success: boolean; referrer_id?: string }>(
+      '/referral/apply',
+      { code: code.trim().toUpperCase() }
+    );
+    return data;
+  },
+
+  async getCode(): Promise<{ code: string; referral_link: string }> {
+    const { data } = await api.get<{ code: string; referral_link: string }>('/referral/code');
     return data;
   },
 };

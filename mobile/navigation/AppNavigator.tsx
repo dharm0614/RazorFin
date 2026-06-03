@@ -30,6 +30,7 @@ import { TranscriptDetailScreen } from '../screens/TranscriptDetailScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { consumeOpenSearchOnMain } from '../utils/pendingNavigation';
 import { SearchScreen } from '../screens/SearchScreen';
+import { ReferralScreen } from '../screens/ReferralScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { SplashScreen } from '../screens/SplashScreen';
 import { OnboardingNavigator } from './OnboardingNavigator';
@@ -306,6 +307,17 @@ function AuthenticatedNavigator() {
             headerShown: true,
             title: 'Settings',
             headerStyle: { backgroundColor: colors.settingsGroupedBg },
+          }}
+        />
+        <RootStack.Screen
+          name="Referral"
+          component={ReferralScreen}
+          options={{
+            presentation: 'modal',
+            headerShown: true,
+            title: 'Refer a Friend',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.accentGreen,
           }}
         />
         <RootStack.Screen

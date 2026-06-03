@@ -427,6 +427,21 @@ async def ensure_schema_updates() -> None:
             ON transcripts (ticker, fiscal_year, fiscal_quarter)
         """,
         """
+        CREATE TABLE IF NOT EXISTS referral_credits (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            months_credited INTEGER DEFAULT 0,
+            months_used INTEGER DEFAULT 0,
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            updated_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE(user_id)
+        )
+        """,
+        "ALTER TABLE referrals ADD COLUMN IF NOT EXISTS code VARCHAR(12)",
+        "ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referrer_credited BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referee_credited BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE referrals ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ",
+        """
         CREATE TABLE IF NOT EXISTS analyst_ratings (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             ticker VARCHAR(20) NOT NULL,

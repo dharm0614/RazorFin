@@ -449,6 +449,12 @@ async def verify_apple_receipt(
     sub_row.apple_original_transaction_id = original_transaction_id or None
 
     await sync_user_subscription_status(db, current_user, sub_status)
+
+    if not is_trial:
+        from backend.services.referral_service import complete_referral
+
+        await complete_referral(db, current_user.id)
+
     await db.commit()
 
     return VerifyAppleReceiptResponse(success=True, plan=plan)
@@ -590,6 +596,17 @@ async def apply_referral(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    code = body.referral_code.strip().upper()
+    if code.startswith("RAZOR"):
+        from backend.services.referral_service import apply_referral_code
+
+        result = await apply_referral_code(db, user.id, code)
+        if not result["success"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=result["error"],
+            )
+        return result
     return await apply_referral_for_user(db, user, body.referral_code)
 
 
