@@ -77,12 +77,10 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       headerBackTitle: backLabel,
       headerBackButtonDisplayMode: 'minimal',
       headerRightContainerStyle: {
-        paddingRight: Math.max(insets.right, 16),
-        paddingTop: 4,
+        paddingRight: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        minWidth: 48,
-        minHeight: 48,
+        overflow: 'visible',
       },
       headerRight: () => (
         <View style={styles.headerRightWrap}>
@@ -640,22 +638,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 40,
-    minHeight: 40,
+    marginRight: 16,
+    overflow: 'visible',
   },
   bookmarkBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.inputBackground,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2A2A3A',
+    overflow: 'visible',
   },
-  bookmarkBtnActive: {
-    backgroundColor: colors.accentAmber,
-    borderColor: colors.accentAmber,
+  bookmarkIcon: {
+    lineHeight: 18,
+    textAlign: 'center',
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },

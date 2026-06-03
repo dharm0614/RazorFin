@@ -16,6 +16,7 @@ import type {
   SearchStackParamList,
 } from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
+import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'Chat'>
@@ -173,8 +174,13 @@ export function ChatScreen({ route, navigation }: Props) {
       } finally {
         setIsLoading(false);
         setAwaitingFirstToken(false);
-        const finalAssistant = assistantAnswer.trim();
+        const finalAssistant = stripChatDisclaimer(assistantAnswer.trim());
         if (finalAssistant) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, content: finalAssistant } : m
+            )
+          );
           setConversationHistory((prev) => [
             ...prev,
             { role: 'user', content: message },

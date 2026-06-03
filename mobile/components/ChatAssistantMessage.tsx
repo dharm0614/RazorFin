@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 
 import { colors } from '../constants/theme';
+import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 const CITE_REGEX = /\[\[CITE:([0-9a-fA-F-]{36}):([^\]]+)\]\]/g;
 
@@ -80,9 +81,9 @@ export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
   let key = 0;
 
   const regex = new RegExp(CITE_REGEX.source, CITE_REGEX.flags);
-  while ((match = regex.exec(text)) !== null) {
+  while ((match = regex.exec(displayText)) !== null) {
     if (match.index > lastIndex) {
-      const segment = text.slice(lastIndex, match.index);
+      const segment = displayText.slice(lastIndex, match.index);
       if (segment.trim()) {
         nodes.push(
           <Markdown key={`md-${key++}`} style={markdownStyles}>
@@ -106,8 +107,8 @@ export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
     lastIndex = regex.lastIndex;
   }
 
-  if (lastIndex < text.length) {
-    const tail = text.slice(lastIndex);
+  if (lastIndex < displayText.length) {
+    const tail = displayText.slice(lastIndex);
     if (tail.trim()) {
       nodes.push(
         <Markdown key={`md-${key++}`} style={markdownStyles}>
