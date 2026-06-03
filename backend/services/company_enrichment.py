@@ -360,6 +360,15 @@ async def fetch_financial_statements(ticker: str) -> None:
                 )
 
 
+def _ratios_by_date(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    by_date: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        date_key = row.get("date")
+        if date_key:
+            by_date[str(date_key)] = row
+    return by_date
+
+
 async def fetch_key_metrics(ticker: str) -> None:
     async with httpx.AsyncClient() as client:
         quarterly = await fmp_get(
@@ -374,16 +383,41 @@ async def fetch_key_metrics(ticker: str) -> None:
             symbol=ticker,
             params={"period": "annual", "limit": 5},
         )
+        quarterly_ratios = await fmp_get(
+            client,
+            "ratios",
+            symbol=ticker,
+            params={"period": "quarter", "limit": 12},
+        )
+        annual_ratios = await fmp_get(
+            client,
+            "ratios",
+            symbol=ticker,
+            params={"period": "annual", "limit": 5},
+        )
         all_metrics: list[tuple[dict[str, Any], str]] = [
             (m, "quarterly") for m in _as_list(quarterly)
         ]
         all_metrics += [(m, "annual") for m in _as_list(annual)]
+        ratios_q = _ratios_by_date(_as_list(quarterly_ratios))
+        ratios_a = _ratios_by_date(_as_list(annual_ratios))
 
         async with engine.begin() as conn:
             for item, period_type in all_metrics:
                 period_end = _safe_date(item.get("date"))
                 if not period_end:
                     continue
+                ratio_row = (
+                    ratios_q if period_type == "quarterly" else ratios_a
+                ).get(str(item.get("date")), {})
+                pe = (
+                    ratio_row.get("priceToEarningsRatio")
+                    or item.get("peRatio")
+                )
+                debt_to_equity = (
+                    ratio_row.get("debtToEquityRatio")
+                    or item.get("debtToEquity")
+                )
                 await conn.execute(
                     text(
                         """
@@ -407,9 +441,11 @@ async def fetch_key_metrics(ticker: str) -> None:
                         )
                         ON CONFLICT (ticker, period_end, period_type) DO UPDATE SET
                             pe_ratio = EXCLUDED.pe_ratio,
+                            debt_to_equity = EXCLUDED.debt_to_equity,
                             market_cap = EXCLUDED.market_cap,
                             roe = EXCLUDED.roe,
-                            roic = EXCLUDED.roic
+                            roic = EXCLUDED.roic,
+                            roa = EXCLUDED.roa
                         """
                     ),
                     {
@@ -423,12 +459,13 @@ async def fetch_key_metrics(ticker: str) -> None:
                         "bvps": item.get("bookValuePerShare"),
                         "mktcap": item.get("marketCap"),
                         "ev": item.get("enterpriseValue"),
-                        "pe": item.get("peRatio"),
+                        "pe": pe,
                         "ps": item.get("priceToSalesRatio"),
                         "pb": item.get("pbRatio"),
                         "ev_sales": item.get("evToSales"),
-                        "ev_ebitda": item.get("enterpriseValueOverEBITDA"),
-                        "de": item.get("debtToEquity"),
+                        "ev_ebitda": item.get("evToEBITDA")
+                        or item.get("enterpriseValueOverEBITDA"),
+                        "de": debt_to_equity,
                         "da": item.get("debtToAssets"),
                         "nd_ebitda": item.get("netDebtToEBITDA"),
                         "cr": item.get("currentRatio"),
