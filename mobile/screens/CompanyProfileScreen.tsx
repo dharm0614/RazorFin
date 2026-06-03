@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,8 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { companies, watchlist as watchlistApi } from '../api/client';
+import { companies, portfolio, watchlist as watchlistApi } from '../api/client';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
 import { useToast } from '../components/ui/Toast';
@@ -45,23 +44,44 @@ type Props =
 
 export function CompanyProfileScreen({ route, navigation }: Props) {
   const { ticker, fromScreen } = route.params;
-  const insets = useSafeAreaInsets();
+  const symbol = ticker.toUpperCase();
   const { requireTrial } = useTrial();
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>('filings');
-  const [onWatchlist, setOnWatchlist] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [inPortfolio, setInPortfolio] = useState(false);
+  const [inWatchlist, setInWatchlist] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
   const { show, Toast } = useToast();
   const { prices } = useLiveStockPrices([ticker]);
   const stock = prices[ticker.toUpperCase()];
+
+  const refreshBookmarkStatus = useCallback(async () => {
+    try {
+      const [holdings, watchlistItems] = await Promise.all([
+        portfolio.holdings(),
+        watchlistApi.list(),
+      ]);
+      const portfolioMatch = holdings.some(
+        (h) => h.ticker.toUpperCase() === symbol
+      );
+      const watchlistMatch = watchlistItems.some(
+        (w) => w.ticker.toUpperCase() === symbol
+      );
+      setInPortfolio(portfolioMatch);
+      setInWatchlist(watchlistMatch);
+      setIsBookmarked(portfolioMatch || watchlistMatch);
+    } catch {
+      // Keep last known state on transient errors
+    }
+  }, [symbol]);
 
   useEffect(() => {
     (async () => {
       try {
         const p = await companies.profile(ticker);
         setProfile(p);
-        setOnWatchlist(p.is_on_watchlist ?? false);
       } catch {
         setProfile(null);
       } finally {
@@ -69,6 +89,62 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       }
     })();
   }, [ticker]);
+
+  useEffect(() => {
+    void refreshBookmarkStatus();
+  }, [refreshBookmarkStatus]);
+
+  const handleBookmarkToggle = useCallback(() => {
+    if (isBookmarked) {
+      const buttons: {
+        text: string;
+        style?: 'cancel' | 'destructive' | 'default';
+        onPress?: () => void;
+      }[] = [{ text: 'Cancel', style: 'cancel' }];
+      if (inWatchlist) {
+        buttons.push({
+          text: 'Remove from Watchlist',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                await watchlistApi.remove(symbol);
+                await refreshBookmarkStatus();
+                show(`${symbol} removed from watchlist`);
+              } catch {
+                Alert.alert('Error', 'Could not remove from watchlist.');
+              }
+            })();
+          },
+        });
+      }
+      Alert.alert(
+        symbol,
+        inPortfolio
+          ? 'This company is in your portfolio. You can remove it from your watchlist below or keep tracking it in your portfolio.'
+          : 'This company is on your watchlist.',
+        buttons
+      );
+      return;
+    }
+
+    void (async () => {
+      try {
+        await watchlistApi.add(symbol);
+        await refreshBookmarkStatus();
+        show(`${symbol} added to watchlist`);
+      } catch {
+        Alert.alert('Error', 'Could not add to watchlist.');
+      }
+    })();
+  }, [
+    isBookmarked,
+    inPortfolio,
+    inWatchlist,
+    symbol,
+    refreshBookmarkStatus,
+    show,
+  ]);
 
   useLayoutEffect(() => {
     const backLabel = fromScreen ? BACK_LABELS[fromScreen] : 'Back';
@@ -78,44 +154,28 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       headerBackButtonDisplayMode: 'minimal',
       headerRightContainerStyle: {
         paddingRight: 0,
+        paddingTop: 0,
+        paddingBottom: 0,
+        marginRight: 0,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'visible',
       },
       headerRight: () => (
-        <View style={styles.headerRightWrap}>
-          <TouchableOpacity
-            onPress={async () => {
-              try {
-                if (onWatchlist) {
-                  await watchlistApi.remove(ticker);
-                  setOnWatchlist(false);
-                  show(`${ticker.toUpperCase()} removed from watchlist`);
-                } else {
-                  await watchlistApi.add(ticker);
-                  setOnWatchlist(true);
-                  show(`${ticker.toUpperCase()} added to watchlist`);
-                }
-              } catch {
-                Alert.alert('Error', 'Could not update watchlist');
-              }
-            }}
-            activeOpacity={0.75}
-            style={[
-              styles.bookmarkBtn,
-              onWatchlist && styles.bookmarkBtnActive,
-            ]}
-          >
-            <Ionicons
-              name={onWatchlist ? 'bookmark' : 'bookmark-outline'}
-              size={18}
-              color={onWatchlist ? colors.background : colors.textSecondary}
-            />
-          </TouchableOpacity>
-        </View>
+        <Pressable
+          onPress={handleBookmarkToggle}
+          style={styles.bookmarkBtn}
+          hitSlop={8}
+        >
+          <Ionicons
+            name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+            size={20}
+            color={isBookmarked ? '#FFB800' : '#8B8FA8'}
+          />
+        </Pressable>
       ),
     });
-  }, [navigation, onWatchlist, ticker, show, fromScreen, insets.right]);
+  }, [navigation, isBookmarked, handleBookmarkToggle, fromScreen]);
 
   const openAlert = (alertId: string) => {
     navigation.navigate('AlertDetail', { alertId, ticker });
@@ -634,24 +694,15 @@ function Card({
 }
 
 const styles = StyleSheet.create({
-  headerRightWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 16,
-    overflow: 'visible',
-  },
   bookmarkBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
+    backgroundColor: '#1E1E2E',
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 16,
     overflow: 'visible',
-  },
-  bookmarkIcon: {
-    lineHeight: 18,
-    textAlign: 'center',
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
