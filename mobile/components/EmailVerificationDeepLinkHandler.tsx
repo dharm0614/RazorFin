@@ -1,24 +1,20 @@
 import { useEffect } from 'react';
-import * as Linking from 'expo-linking';
+import { Linking } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
 import { EMAIL_VERIFIED_DEEP_LINK } from '../utils/reviewer';
 
 function isEmailVerifiedDeepLink(url: string): boolean {
-  if (url.startsWith(EMAIL_VERIFIED_DEEP_LINK)) {
+  const lower = url.trim().toLowerCase();
+  if (lower.startsWith(EMAIL_VERIFIED_DEEP_LINK.toLowerCase())) {
     return true;
   }
-  const parsed = Linking.parse(url);
-  if (parsed.scheme !== 'razorfin') {
-    return false;
-  }
-  const host = (parsed.hostname ?? '').toLowerCase();
-  const path = (parsed.path ?? '').replace(/^\/+/, '').toLowerCase();
-  return host === 'email-verified' || path === 'email-verified';
+  return lower.startsWith('razorfin:') && lower.includes('email-verified');
 }
 
 /**
  * Refreshes auth when the user returns from the Safari verification success page.
+ * Uses React Native Linking (no native rebuild required for expo-linking).
  */
 export function EmailVerificationDeepLinkHandler() {
   const { refreshUser, isAuthenticated } = useAuth();

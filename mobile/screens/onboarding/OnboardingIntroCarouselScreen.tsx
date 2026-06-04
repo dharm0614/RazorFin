@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -14,7 +14,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '../../components/ui/PressableScale';
 import { colors, spacing, typography } from '../../constants/theme';
+import { useAuth } from '../../context/AuthContext';
+import { navigationRef } from '../../navigation/navigationRef';
 import type { OnboardingStackParamList } from '../../navigation/types';
+import { completeOnboardingForUser } from '../../utils/completeOnboarding';
+import { isBypassAccountEmail } from '../../utils/reviewer';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'OnboardingIntro'>;
 
@@ -42,14 +46,15 @@ const SLIDES = [
     body: 'Every answer is grounded in the company’s SEC filings, not generic market commentary.',
   },
   {
-    icon: 'link-outline' as const,
-    title: 'Connect or explore first',
-    body: 'Link your brokerage with Plaid, or preview the experience with sample holdings.',
+    icon: 'checkmark-circle-outline' as const,
+    title: 'You are ready to go',
+    body: 'Connect your brokerage from the home screen and start monitoring what changed in the companies you own.',
   },
 ];
 
-export function OnboardingIntroCarouselScreen({ navigation }: Props) {
+export function OnboardingIntroCarouselScreen({ navigation: _navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
   const listRef = useRef<FlatList<(typeof SLIDES)[number]>>(null);
   const [index, setIndex] = useState(0);
 
@@ -60,12 +65,26 @@ export function OnboardingIntroCarouselScreen({ navigation }: Props) {
     }
   };
 
+  const finishOnboarding = useCallback(async () => {
+    const email = user?.email;
+    if (!email) {
+      return;
+    }
+    if (isBypassAccountEmail(email)) {
+      await completeOnboardingForUser(email);
+      return;
+    }
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('PlanSelection', { fromOnboarding: true });
+    }
+  }, [user?.email]);
+
   const goNext = () => {
     if (index < SLIDES.length - 1) {
       listRef.current?.scrollToIndex({ index: index + 1, animated: true });
       return;
     }
-    navigation.navigate('OnboardingWelcome');
+    void finishOnboarding();
   };
 
   const isLast = index === SLIDES.length - 1;
@@ -106,10 +125,7 @@ export function OnboardingIntroCarouselScreen({ navigation }: Props) {
           <Text style={styles.primaryBtnText}>{isLast ? 'Get Started' : 'Next'}</Text>
         </PressableScale>
         {!isLast ? (
-          <PressableScale
-            style={styles.skipBtn}
-            onPress={() => navigation.navigate('OnboardingWelcome')}
-          >
+          <PressableScale style={styles.skipBtn} onPress={() => void finishOnboarding()}>
             <Text style={styles.skipText}>Skip intro</Text>
           </PressableScale>
         ) : null}

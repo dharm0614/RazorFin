@@ -136,7 +136,7 @@ export function LoginScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.white },
+  flex: { flex: 1, backgroundColor: AUTH_SURFACE },
   container: { padding: 24, paddingTop: 56, paddingBottom: 40 },
   back: { marginBottom: 16 },
   backText: { color: COLORS.primary, fontSize: 16, fontWeight: '600' },
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: '700',
-    color: COLORS.text,
+    color: AUTH_TEXT,
     textAlign: 'center',
     marginBottom: 28,
   },
