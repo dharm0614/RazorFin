@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 import string
 from datetime import date, datetime, timedelta, timezone
@@ -47,6 +48,7 @@ from config import settings
 stripe.api_key = settings.stripe_secret_key
 
 router = APIRouter(tags=["auth"])
+logger = logging.getLogger(__name__)
 
 _REFERRAL_ALPHABET = string.ascii_uppercase + string.digits
 
@@ -259,17 +261,21 @@ async def forgot_password(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Generate a reset token and email a link (always returns the same message)."""
-    user = await db.scalar(select(User).where(User.email == body.email.lower()))
-    if user is not None and user.password_hash and user.is_active:
-        token = _generate_verification_token()
-        user.reset_token = token
-        user.reset_token_expires = datetime.now(timezone.utc) + timedelta(hours=1)
-        await db.commit()
-        send_password_reset_email(
-            to_email=user.email,
-            token=token,
-            public_base_url=_public_base_url(request),
-        )
+    try:
+        user = await db.scalar(select(User).where(User.email == body.email.lower()))
+        if user is not None and user.password_hash and user.is_active:
+            token = _generate_verification_token()
+            user.reset_token = token
+            user.reset_token_expires = datetime.now(timezone.utc) + timedelta(hours=1)
+            await db.commit()
+            send_password_reset_email(
+                to_email=user.email,
+                token=token,
+                public_base_url=_public_base_url(request),
+            )
+    except Exception as exc:
+        logger.exception("forgot-password failed for %s: %s", body.email, exc)
+        await db.rollback()
     return {"message": _FORGOT_PASSWORD_MESSAGE}
 
 
