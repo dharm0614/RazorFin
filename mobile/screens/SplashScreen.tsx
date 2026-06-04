@@ -2,14 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
-  Image,
   Platform,
   StatusBar,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 
+import { BrandLogo } from '../components/BrandLogo';
+import { brand, brandGradient } from '../constants/brand';
 import { colors, typography } from '../constants/theme';
 import { TAGLINE } from '../config';
 
@@ -80,31 +82,26 @@ export function SplashScreen({ authReady, onFinish }: Props) {
   }, [minTimeElapsed, authReady, screenOpacity, onFinish]);
 
   return (
-    <Animated.View style={[styles.container, { opacity: screenOpacity }]}>
+    <Animated.View style={[styles.root, { opacity: screenOpacity }]}>
+      <LinearGradient colors={[...brandGradient]} style={StyleSheet.absoluteFill} />
       <StatusBar
         barStyle="light-content"
-        backgroundColor={colors.primaryDark}
+        backgroundColor={brand.splashBackground}
         translucent={Platform.OS === 'android'}
       />
       <Animated.View
         style={[
           styles.logoWrap,
-          { top: screenH * 0.4 - 60, opacity: logoOpacity },
+          { top: screenH * 0.38 - 52, opacity: logoOpacity },
         ]}
       >
-        <View style={styles.logoBackdrop}>
-          <Image
-            source={require('../assets/logo.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-        </View>
+        <BrandLogo size={104} showTile />
       </Animated.View>
       <Animated.View
         style={[
           styles.textBlock,
           {
-            top: screenH * 0.4 + 72,
+            top: screenH * 0.38 + 80,
             opacity: textOpacity,
             transform: [{ translateY: textTranslateY }],
           },
@@ -118,9 +115,8 @@ export function SplashScreen({ authReady, onFinish }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.primaryDark,
     zIndex: 100,
   },
   logoWrap: {
@@ -129,19 +125,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
-  },
-  logoBackdrop: {
-    width: 120,
-    height: 120,
-    borderRadius: 28,
-    backgroundColor: '#0A3D2A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  logo: {
-    width: 100,
-    height: 100,
   },
   textBlock: {
     position: 'absolute',
@@ -159,7 +142,7 @@ const styles = StyleSheet.create({
   },
   tagline: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.65)',
+    color: 'rgba(255,255,255,0.72)',
     letterSpacing: 0.2,
     marginTop: 8,
     textAlign: 'center',

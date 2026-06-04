@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import { BrandLogo } from '../components/BrandLogo';
 import { COLORS } from '../config';
 import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { useAuth } from '../context/AuthContext';
@@ -76,7 +76,7 @@ export function LoginScreen({ navigation }: Props) {
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
 
-        <Image source={require('../assets/logo.png')} style={styles.logo} resizeMode="contain" />
+        <BrandLogo size={72} showTile={false} style={styles.logo} />
         <Text style={styles.title}>Welcome back</Text>
 
         <Text style={styles.label}>Email</Text>

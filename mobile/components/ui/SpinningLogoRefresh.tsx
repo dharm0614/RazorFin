@@ -34,7 +34,7 @@ export function SpinningLogoRefresh({ visible }: { visible: boolean }) {
   return (
     <View style={styles.wrap}>
       <Animated.View style={spinStyle}>
-        <Image source={require('../../assets/logo.png')} style={styles.logo} />
+        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} />
       </Animated.View>
     </View>
   );
@@ -48,6 +48,5 @@ const styles = StyleSheet.create({
   logo: {
     width: 28,
     height: 28,
-    tintColor: colors.accentGreen,
   },
 });

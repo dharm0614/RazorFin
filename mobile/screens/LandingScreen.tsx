@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Image,
   Platform,
   StatusBar,
   StyleSheet,
@@ -11,7 +10,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandLogo } from '../components/BrandLogo';
 import { TAGLINE } from '../config';
+import { brand, brandGradient } from '../constants/brand';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import type { AuthStackParamList } from '../navigation/types';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -23,13 +24,11 @@ export function LandingScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
 
   return (
-    <LinearGradient
-      colors={[colors.primaryDark, colors.primaryLight]}
-      style={styles.gradient}
-    >
+    <View style={styles.root}>
+      <LinearGradient colors={[...brandGradient]} style={StyleSheet.absoluteFill} />
       <StatusBar
         barStyle="light-content"
-        backgroundColor={colors.primaryDark}
+        backgroundColor={brand.splashBackground}
         translucent={Platform.OS === 'android'}
       />
       <View
@@ -39,13 +38,7 @@ export function LandingScreen({ navigation }: Props) {
         ]}
       >
         <View style={styles.topSection}>
-          <View style={styles.logoGlow}>
-            <Image
-              source={require('../assets/logo.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-          </View>
+          <BrandLogo size={108} showTile />
           <Text style={styles.title}>RazorFin</Text>
           <Text style={styles.tagline}>{TAGLINE}</Text>
           <Text style={styles.coverageLine}>Monitors over 10,000 public companies.</Text>
@@ -75,40 +68,30 @@ export function LandingScreen({ navigation }: Props) {
           </PressableScale>
         </View>
       </View>
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: { flex: 1 },
+  root: { flex: 1 },
   container: { flex: 1 },
   topSection: {
     flex: 2,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xl,
-  },
-  logoGlow: {
-    shadowColor: '#ffffff',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.15,
-    shadowRadius: 40,
-    marginBottom: spacing.xl,
-  },
-  logo: {
-    width: 100,
-    height: 100,
+    gap: spacing.md,
   },
   title: {
     fontSize: 36,
     fontWeight: '700',
     color: colors.white,
     letterSpacing: -0.5,
+    marginTop: spacing.sm,
   },
   tagline: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.7)',
-    marginTop: spacing.md,
+    color: 'rgba(255,255,255,0.78)',
     textAlign: 'center',
   },
   coverageLine: {
@@ -116,7 +99,6 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.55)',
     letterSpacing: 0.3,
     textAlign: 'center',
-    marginTop: 8,
   },
   bottomSection: {
     flex: 1,
@@ -136,14 +118,14 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     ...typography.body,
     fontWeight: '600',
-    color: colors.primaryDark,
+    color: brand.gradientTop,
   },
   secondaryBtn: {
     height: 56,
     borderRadius: radius.lg,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.5)',
-    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.45)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.base,
@@ -152,11 +134,5 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontWeight: '600',
     color: colors.white,
-  },
-  footer: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
-    textAlign: 'center',
-    lineHeight: 16,
   },
 });
