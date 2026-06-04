@@ -131,10 +131,12 @@ export function DecisionSupportPanel({
     return colors.textSecondary;
   };
 
+  const goingWell = analysis?.going_well ?? [];
+  const watchFor = analysis?.watch_for ?? [];
   const hasContent =
     analysis &&
-    (analysis.going_well.length > 0 ||
-      analysis.watch_for.length > 0 ||
+    (goingWell.length > 0 ||
+      watchFor.length > 0 ||
       Boolean(analysis.insider_activity?.summary));
 
   return (

@@ -735,8 +735,15 @@ async def company_profile(
                 transcript_id=str(latest_transcript.id),
             )
 
-    cached_support = await get_cached_analysis(db, user.id, ticker)
+    cached_support = await get_cached_analysis(db, user.id, ticker, include_shared=True)
     decision_support_cached_at = cached_support[1] if cached_support else None
+    decision_support_payload: Optional[DecisionSupportAnalysis] = None
+    if cached_support:
+        try:
+            decision_support_payload = _analysis_from_raw(cached_support[0])
+        except Exception:
+            decision_support_payload = None
+            decision_support_cached_at = None
 
     foreign_check = await db.scalar(
         select(func.count())

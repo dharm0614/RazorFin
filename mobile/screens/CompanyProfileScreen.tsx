@@ -77,18 +77,25 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
     }
   }, [symbol]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const p = await companies.profile(ticker);
-        setProfile(p);
-      } catch {
-        setProfile(null);
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const p = await companies.profile(ticker);
+      setProfile(p);
+    } catch {
+      setProfile(null);
+      setLoadError('Could not load this company. Pull to refresh or try again.');
+    } finally {
+      setLoading(false);
+    }
   }, [ticker]);
+
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
 
   useEffect(() => {
     void refreshBookmarkStatus();
@@ -195,7 +202,12 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   if (!profile) {
     return (
       <View style={styles.centered}>
-        <Text>Company not found</Text>
+        <Text style={styles.errorTitle}>
+          {loadError ?? 'Company not found'}
+        </Text>
+        <PressableScale style={styles.retryBtn} onPress={() => void loadProfile()}>
+          <Text style={styles.retryText}>Try Again</Text>
+        </PressableScale>
       </View>
     );
   }
@@ -705,7 +717,28 @@ const styles = StyleSheet.create({
     margin: 0,
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.xl,
+  },
+  errorTitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.base,
+  },
+  retryBtn: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  retryText: {
+    color: colors.accentGreen,
+    fontWeight: '600',
+    fontSize: 16,
+  },
   hero: { marginBottom: spacing.base },
   ticker: { fontSize: 16, fontWeight: '700', color: colors.accentGreen, marginTop: 4 },
   name: { fontSize: 24, fontWeight: '700', color: colors.textPrimary },
