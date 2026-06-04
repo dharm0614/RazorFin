@@ -148,6 +148,16 @@ async def _ensure_holding(
     return holding
 
 
+STARTER_PORTFOLIO_TICKERS = ("AAPL", "MSFT", "TSLA", "GOOGL", "AMZN")
+
+
+async def seed_starter_portfolio_for_user(session: AsyncSession, user_id) -> None:
+    """Add default holdings for new accounts. Caller must commit."""
+    portfolio = await _ensure_portfolio(session, user_id)
+    for ticker in STARTER_PORTFOLIO_TICKERS:
+        await _ensure_holding(session, portfolio.id, ticker)
+
+
 @router.get("/holdings", response_model=list[HoldingResponse])
 async def get_portfolio_holdings(
     user: User = Depends(get_current_user),

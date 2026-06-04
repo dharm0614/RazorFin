@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -256,15 +257,15 @@ const styles = StyleSheet.create({
   ticker: { fontSize: 17, fontWeight: '700', color: COLORS.text },
   name: { color: COLORS.gray600, marginTop: 4, fontSize: 14 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  addBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.green,
+  portfolioBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkWrap: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  portfolioBtnAdd: { backgroundColor: '#00D26A' },
+  portfolioBtnIn: { backgroundColor: '#0D2B1A' },
   viewBtn: {
     width: 36,
     height: 36,

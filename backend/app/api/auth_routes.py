@@ -30,6 +30,7 @@ from backend.app.email_service import (
     verification_error_page,
     verification_success_page,
 )
+from backend.app.api.portfolio_routes import seed_starter_portfolio_for_user
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
 from backend.app.reviewer import (
     APP_DEEP_LINK_EMAIL_VERIFIED,
@@ -220,6 +221,7 @@ async def register(
     else:
         await _issue_verification_email(user, request)
     db.add(Credit(user_id=user.id, credits_remaining=100, credits_used=0))
+    await seed_starter_portfolio_for_user(db, user.id)
     await db.commit()
     await db.refresh(user)
 

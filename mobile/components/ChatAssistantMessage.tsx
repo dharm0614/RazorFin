@@ -71,10 +71,8 @@ function formatSectionLabel(section: string): string {
 }
 
 export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
-  const displayText = stripChatDisclaimer(text ?? '');
-  if (!displayText.trim()) {
-    return null;
-  }
+  if (!text?.trim()) return null;
+  const displayText = stripChatDisclaimer(text);
 
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
