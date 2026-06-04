@@ -107,6 +107,21 @@ export const auth = {
     return data;
   },
 
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    const { data } = await api.post<{ message: string }>('/auth/forgot-password', {
+      email: email.trim().toLowerCase(),
+    });
+    return data;
+  },
+
+  async resetPassword(token: string, password: string): Promise<{ message: string }> {
+    const { data } = await api.post<{ message: string }>('/auth/reset-password', {
+      token,
+      password,
+    });
+    return data;
+  },
+
   async registerDevice(payload: {
     expo_token: string;
     device_token: string;

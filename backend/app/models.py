@@ -41,6 +41,8 @@ class User(Base):
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     email_verification_token: Mapped[Optional[str]] = mapped_column(String(128))
+    reset_token: Mapped[Optional[str]] = mapped_column(String(128))
+    reset_token_expires: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     password_hash: Mapped[Optional[str]] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

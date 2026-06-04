@@ -8,9 +8,30 @@ export function navigateToLogin(): void {
   if (navigationRef.isReady()) {
     navigationRef.reset({
       index: 0,
-      routes: [{ name: 'Auth' }],
+      routes: [{ name: 'Auth', params: { screen: 'Login' } }],
     });
   }
+}
+
+export function navigateToResetPassword(token: string): void {
+  if (!navigationRef.isReady()) {
+    return;
+  }
+  navigationRef.reset({
+    index: 0,
+    routes: [
+      {
+        name: 'Auth',
+        state: {
+          routes: [
+            { name: 'Login' as const },
+            { name: 'ResetPassword' as const, params: { token } },
+          ],
+          index: 1,
+        },
+      },
+    ],
+  });
 }
 
 export function navigateToAlertDetail(alertId: string, ticker?: string): void {

@@ -90,6 +90,8 @@ async def ensure_schema_updates() -> None:
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_token VARCHAR(128)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(128)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ",
         "UPDATE users SET email_verified = TRUE WHERE first_name IS NULL",
         "ALTER TABLE transcripts ADD COLUMN IF NOT EXISTS accession_number VARCHAR(64)",
         "ALTER TABLE transcripts ADD COLUMN IF NOT EXISTS speaker_turns JSONB",

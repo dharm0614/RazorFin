@@ -12,6 +12,7 @@ from config import settings
 logger = logging.getLogger(__name__)
 
 _BRAND_GREEN = "#0A3D2A"
+_PASSWORD_RESET_FROM = "RazorFin <support@razorfin.com>"
 _APP_STORE_URL = "https://apps.apple.com/app/razorfin"
 _GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.razorfin.app"
 
@@ -33,7 +34,13 @@ def _from_address() -> str:
     return f"RazorFin <{addr}>"
 
 
-def _send_html(*, to_email: str, subject: str, html_body: str) -> bool:
+def _send_html(
+    *,
+    to_email: str,
+    subject: str,
+    html_body: str,
+    from_address: str | None = None,
+) -> bool:
     if not _configure_resend():
         logger.warning(
             "RESEND_API_KEY not configured; email to %s not sent (subject: %s)",
@@ -45,7 +52,7 @@ def _send_html(*, to_email: str, subject: str, html_body: str) -> bool:
     try:
         resend.Emails.send(
             {
-                "from": _from_address(),
+                "from": from_address or _from_address(),
                 "to": [to_email],
                 "subject": subject,
                 "html": html_body,
@@ -139,6 +146,80 @@ def verification_error_page(*, message: str) -> str:
         <h1 style="color: {_BRAND_GREEN}; font-size: 24px;">RazorFin</h1>
         <p style="color: #c0392b; font-size: 16px;">{safe_message}</p>
         <p style="color: #666; font-size: 14px;">Open the app and tap &quot;Resend verification email&quot; to get a new link.</p>
+    </body>
+    </html>
+    """
+
+
+def send_password_reset_email(
+    *,
+    to_email: str,
+    token: str,
+    public_base_url: str,
+) -> bool:
+    """Send password reset link (expires in 1 hour)."""
+    reset_url = password_reset_link(token, base_url=public_base_url)
+    safe_url = html.escape(reset_url)
+
+    body = f"""
+        <p style="color: #333; font-size: 16px;">You requested a password reset.</p>
+        <p style="color: #333; font-size: 16px;">Tap the button below to set a new password. This link expires in 1 hour.</p>
+        <a href="{safe_url}" style="display: inline-block; background-color: {_BRAND_GREEN}; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; margin: 20px 0;">Reset Password</a>
+        <p style="color: #666; font-size: 14px; margin-top: 24px;">If the button doesn't work, copy and paste this link into your browser:</p>
+        <p style="color: {_BRAND_GREEN}; font-size: 14px; word-break: break-all;">{safe_url}</p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 32px 0;">
+        <p style="color: #999; font-size: 12px;">If you did not request a password reset, you can safely ignore this email.</p>
+    """
+
+    sent = _send_html(
+        to_email=to_email,
+        subject="Reset your RazorFin password",
+        html_body=_email_shell(body_html=body),
+        from_address=_PASSWORD_RESET_FROM,
+    )
+    if not sent:
+        print(
+            f"[RazorFin] Password reset link for {to_email} (Resend not configured):\n"
+            f"  {reset_url}"
+        )
+    return sent
+
+
+def password_reset_success_page(*, deep_link: str) -> str:
+    safe_link = html.escape(deep_link)
+    return f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Reset password — RazorFin</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; text-align: center;">
+        <h1 style="color: {_BRAND_GREEN}; font-size: 24px;">RazorFin</h1>
+        <p style="color: #333; font-size: 18px; font-weight: 600;">Set your new password</p>
+        <p style="color: #666; font-size: 16px;">Open the RazorFin app to choose a new password.</p>
+        <a href="{safe_link}" style="display: inline-block; background-color: {_BRAND_GREEN}; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; margin: 24px 0;">Open RazorFin</a>
+        <p style="color: #999; font-size: 13px;">If the button does not open the app, switch back to RazorFin manually.</p>
+    </body>
+    </html>
+    """
+
+
+def password_reset_error_page(*, message: str) -> str:
+    safe_message = html.escape(message)
+    return f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Reset failed — RazorFin</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; text-align: center;">
+        <h1 style="color: {_BRAND_GREEN}; font-size: 24px;">RazorFin</h1>
+        <p style="color: #c0392b; font-size: 16px;">{safe_message}</p>
+        <p style="color: #666; font-size: 14px;">Request a new reset link from the login screen in the app.</p>
     </body>
     </html>
     """

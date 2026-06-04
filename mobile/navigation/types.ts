@@ -14,6 +14,8 @@ export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
   Login: undefined;
+  ForgotPassword: undefined;
+  ResetPassword: { token: string };
 };
 
 export type HomeStackParamList = {
@@ -59,7 +61,7 @@ export type OnboardingStackParamList = {
 };
 
 export type RootStackParamList = {
-  Auth: undefined;
+  Auth: NavigatorScreenParams<AuthStackParamList> | undefined;
   EmailVerification: undefined;
   Onboarding: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;

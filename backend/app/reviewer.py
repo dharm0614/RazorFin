@@ -15,6 +15,7 @@ BYPASS_EMAILS: frozenset[str] = frozenset(
 BYPASS_VERIFICATION_EMAILS = BYPASS_EMAILS
 
 APP_DEEP_LINK_EMAIL_VERIFIED = "razorfin://email-verified"
+APP_DEEP_LINK_RESET_PASSWORD = "razorfin://reset-password"
 
 
 def _normalized_email(email: str | None) -> str:

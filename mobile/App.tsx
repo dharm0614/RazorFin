@@ -8,6 +8,7 @@ import { AuthProvider } from './context/AuthContext';
 import { colors } from './constants/theme';
 import { AppNavigator } from './navigation/AppNavigator';
 import { EmailVerificationDeepLinkHandler } from './components/EmailVerificationDeepLinkHandler';
+import { PasswordResetDeepLinkHandler } from './components/PasswordResetDeepLinkHandler';
 import { PushNotificationHandler } from './components/PushNotificationHandler';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
         <KeyboardProvider>
           <AuthProvider>
             <EmailVerificationDeepLinkHandler />
+            <PasswordResetDeepLinkHandler />
             <PushNotificationHandler />
             <AppNavigator />
             <StatusBar style="light" backgroundColor={colors.primaryDark} />

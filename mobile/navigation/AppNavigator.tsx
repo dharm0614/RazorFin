@@ -25,6 +25,8 @@ import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { LandingScreen } from '../screens/LandingScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { ForgotPasswordScreen } from '../screens/ForgotPasswordScreen';
+import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
 import { FilingDetailScreen } from '../screens/FilingDetailScreen';
 import { TranscriptDetailScreen } from '../screens/TranscriptDetailScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
@@ -59,6 +61,8 @@ function AuthNavigator() {
       <AuthStack.Screen name="Landing" component={LandingScreen} />
       <AuthStack.Screen name="Register" component={RegisterScreen} />
       <AuthStack.Screen name="Login" component={LoginScreen} />
+      <AuthStack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      <AuthStack.Screen name="ResetPassword" component={ResetPasswordScreen} />
     </AuthStack.Navigator>
   );
 }

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import secrets
 import string
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote
 from typing import Optional
 from uuid import UUID
 
@@ -25,6 +26,9 @@ from backend.app.auth import (
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
 from backend.app.email_service import (
+    password_reset_error_page,
+    password_reset_success_page,
+    send_password_reset_email,
     send_verification_email,
     send_welcome_email,
     verification_error_page,
@@ -34,6 +38,7 @@ from backend.app.api.portfolio_routes import seed_starter_portfolio_for_user
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
 from backend.app.reviewer import (
     APP_DEEP_LINK_EMAIL_VERIFIED,
+    APP_DEEP_LINK_RESET_PASSWORD,
     is_bypass_user,
     is_bypass_verification_email,
 )
@@ -57,6 +62,15 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class AuthResponse(BaseModel):
@@ -230,6 +244,91 @@ async def register(
         access_token=token,
         user_id=user.id,
         email_verified=_effective_email_verified(user),
+    )
+
+
+_FORGOT_PASSWORD_MESSAGE = (
+    "If an account exists for that email, we sent a password reset link."
+)
+
+
+@router.post("/forgot-password")
+async def forgot_password(
+    body: ForgotPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Generate a reset token and email a link (always returns the same message)."""
+    user = await db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is not None and user.password_hash and user.is_active:
+        token = _generate_verification_token()
+        user.reset_token = token
+        user.reset_token_expires = datetime.now(timezone.utc) + timedelta(hours=1)
+        await db.commit()
+        send_password_reset_email(
+            to_email=user.email,
+            token=token,
+            public_base_url=_public_base_url(request),
+        )
+    return {"message": _FORGOT_PASSWORD_MESSAGE}
+
+
+@router.post("/reset-password")
+async def reset_password(
+    body: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Set a new password using a valid reset token."""
+    user = await db.scalar(select(User).where(User.reset_token == body.token))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset link",
+        )
+    expires = user.reset_token_expires
+    if expires is None or expires < datetime.now(timezone.utc):
+        user.reset_token = None
+        user.reset_token_expires = None
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset link",
+        )
+
+    user.password_hash = hash_password(body.password)
+    user.reset_token = None
+    user.reset_token_expires = None
+    await db.commit()
+    return {"message": "Password updated successfully"}
+
+
+@router.get("/reset-password")
+async def reset_password_landing(
+    token: str = Query(..., min_length=10),
+    db: AsyncSession = Depends(get_db),
+) -> HTMLResponse:
+    """Safari landing page after the user taps the reset link in email."""
+    user = await db.scalar(select(User).where(User.reset_token == token))
+    if user is None:
+        return HTMLResponse(
+            content=password_reset_error_page(
+                message="Invalid or expired reset link.",
+            ),
+            status_code=400,
+        )
+    expires = user.reset_token_expires
+    if expires is None or expires < datetime.now(timezone.utc):
+        return HTMLResponse(
+            content=password_reset_error_page(
+                message="This reset link has expired. Request a new one from the app.",
+            ),
+            status_code=400,
+        )
+
+    deep_link = f"{APP_DEEP_LINK_RESET_PASSWORD}?token={quote(token, safe='')}"
+    return HTMLResponse(
+        content=password_reset_success_page(deep_link=deep_link),
+        status_code=200,
     )
 
 

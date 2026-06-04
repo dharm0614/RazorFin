@@ -119,7 +119,13 @@ export function LoginScreen({ navigation }: Props) {
         </View>
         {passwordError ? <Text style={styles.inlineError}>{passwordError}</Text> : null}
 
-        <Text style={styles.forgot}>Forgot password? (coming soon)</Text>
+        <TouchableOpacity
+          onPress={() => navigation.navigate('ForgotPassword')}
+          activeOpacity={0.8}
+          style={styles.forgotWrap}
+        >
+          <Text style={styles.forgot}>Forgot password?</Text>
+        </TouchableOpacity>
 
         {formError ? <Text style={styles.inlineError}>{formError}</Text> : null}
 
@@ -178,11 +184,11 @@ const styles = StyleSheet.create({
   passwordInput: { marginBottom: 6 },
   toggle: { color: COLORS.primary, textAlign: 'right', fontWeight: '600', marginBottom: 8 },
   inlineError: INLINE_ERROR,
+  forgotWrap: { alignSelf: 'flex-end', marginBottom: 24 },
   forgot: {
-    color: COLORS.gray600,
+    color: COLORS.primary,
     fontSize: 14,
-    textAlign: 'right',
-    marginBottom: 24,
+    fontWeight: '600',
   },
   btn: {
     backgroundColor: COLORS.primary,
