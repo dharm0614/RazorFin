@@ -16,6 +16,7 @@ import type {
   SearchStackParamList,
 } from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
+import { createWordStreamReveal } from '../utils/streamingText';
 import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 type Props =
@@ -147,9 +148,24 @@ export function ChatScreen({ route, navigation }: Props) {
         userMessage,
         { id: assistantId, role: 'assistant', content: '' },
       ]);
+      setStreamingMessageId(assistantId);
 
-      let assistantAnswer = '';
+      const reveal = createWordStreamReveal({
+        wordDelayMs: 28,
+        onUpdate: (text) => {
+          const streamed = stripChatDisclaimer(text);
+          if (streamed.trim()) {
+            setAwaitingFirstToken(false);
+          }
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, content: streamed } : m
+            )
+          );
+        },
+      });
 
+      let failed = false;
       try {
         await chat.send(
           {
@@ -164,14 +180,7 @@ export function ChatScreen({ route, navigation }: Props) {
             onText: (chunk) => {
               const piece = chunk ?? '';
               if (!piece) return;
-              setAwaitingFirstToken(false);
-              assistantAnswer += piece;
-              const streamed = stripChatDisclaimer(assistantAnswer);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId ? { ...m, content: streamed } : m
-                )
-              );
+              reveal.push(piece);
             },
             onDone: (meta) => {
               setMessages((prev) =>
@@ -184,6 +193,7 @@ export function ChatScreen({ route, navigation }: Props) {
           }
         );
       } catch {
+        failed = true;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -191,22 +201,25 @@ export function ChatScreen({ route, navigation }: Props) {
               : m
           )
         );
-        assistantAnswer = 'Something went wrong. Please try again.';
       } finally {
+        await reveal.flush();
         setIsLoading(false);
         setAwaitingFirstToken(false);
-        const finalAssistant = stripChatDisclaimer(assistantAnswer.trim());
-        if (finalAssistant) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId ? { ...m, content: finalAssistant } : m
-            )
-          );
-          setConversationHistory((prev) => [
-            ...prev,
-            { role: 'user', content: message },
-            { role: 'assistant', content: finalAssistant },
-          ]);
+        setStreamingMessageId(null);
+        if (!failed) {
+          const finalAssistant = stripChatDisclaimer(reveal.getFullText().trim());
+          if (finalAssistant) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: finalAssistant } : m
+              )
+            );
+            setConversationHistory((prev) => [
+              ...prev,
+              { role: 'user', content: message },
+              { role: 'assistant', content: finalAssistant },
+            ]);
+          }
         }
       }
     },
@@ -251,6 +264,7 @@ export function ChatScreen({ route, navigation }: Props) {
       onBlurInput={() => setIsFocused(false)}
       isLoading={isLoading}
       showTyping={showTyping}
+      streamingMessageId={streamingMessageId}
       canSend={canSend}
       onSend={trySend}
       onSuggestedQuestion={handleSuggestedQuestion}

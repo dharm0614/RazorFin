@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
   Keyboard,
   NativeScrollEvent,
@@ -13,12 +13,13 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ChatAssistantMessage } from '../ChatAssistantMessage';
-import { SuggestedQuestions } from '../SuggestedQuestions';
-import { TypingDot } from '../TypingDot';
-import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../../constants/textInput';
+import { AIMessage } from './AIMessage';
+import { AILoadingMessage } from './AILoadingMessage';
+import { ChatEmptyState } from './ChatEmptyState';
+import { UserMessage } from './UserMessage';
+import { DARK_PLACEHOLDER } from '../../constants/textInput';
 import { colors, spacing } from '../../constants/theme';
 import type { ChatContextType } from '../../navigation/chatParams';
 
@@ -42,6 +43,7 @@ export type ChatScreenLayoutProps = {
   onBlurInput: () => void;
   isLoading: boolean;
   showTyping: boolean;
+  streamingMessageId?: string | null;
   canSend: boolean;
   onSend: () => void;
   onSuggestedQuestion: (question: string) => void;
@@ -67,6 +69,7 @@ export function ChatScreenLayout({
   onBlurInput,
   isLoading,
   showTyping,
+  streamingMessageId = null,
   canSend,
   onSend,
   onSuggestedQuestion,
@@ -74,6 +77,7 @@ export function ChatScreenLayout({
   inputRef: externalInputRef,
   autoFocus,
 }: ChatScreenLayoutProps) {
+  const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
   const internalInputRef = useRef<TextInput>(null);
   const inputRef = externalInputRef ?? internalInputRef;
@@ -91,13 +95,28 @@ export function ChatScreenLayout({
     }
   }, []);
 
+  useEffect(() => {
+    if (streamingMessageId) {
+      scrollToBottomIfNeeded(false);
+    }
+  }, [messages, streamingMessageId, scrollToBottomIfNeeded]);
+
   const handleSendPress = useCallback(() => {
     Keyboard.dismiss();
     onSend();
   }, [onSend]);
 
+  const inputPlaceholder =
+    contextType === 'portfolio'
+      ? 'Ask about your portfolio...'
+      : contextType === 'pre_earnings_brief'
+        ? 'Ask about this earnings brief...'
+        : 'Ask about this company...';
+
+  const hasSendText = inputText.trim().length > 0;
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
         <View style={styles.header}>
           <TouchableOpacity
@@ -136,98 +155,74 @@ export function ChatScreenLayout({
           showsVerticalScrollIndicator={false}
           onScroll={handleScroll}
           scrollEventThrottle={16}
-          onContentSizeChange={() => scrollToBottomIfNeeded(true)}
+          onContentSizeChange={() => scrollToBottomIfNeeded(false)}
         >
           {messages.length === 0 && (
-            <View style={styles.emptyState}>
-              <View style={styles.emptyIconWrap}>
-                <Ionicons name="hardware-chip-outline" size={28} color={colors.accentGreen} />
-              </View>
-              <Text style={styles.emptyTitle}>Ask me anything</Text>
-              <Text style={styles.emptySubtitle}>
-                I combine SEC filing data with comprehensive financial knowledge to give you
-                the best possible answers.
-              </Text>
-              <SuggestedQuestions contextType={contextType} onSelect={onSuggestedQuestion} />
-            </View>
+            <ChatEmptyState contextType={contextType} onSelect={onSuggestedQuestion} />
           )}
 
-          {messages.map((message, index) => {
-            const content = message?.content ?? '';
-            if (!content.trim() && message.role === 'assistant') {
+          {messages.map((message) => {
+            if (message.role === 'user') {
+              return <UserMessage key={message.id} content={message.content} />;
+            }
+
+            const isStreaming = streamingMessageId === message.id;
+            const content = message.content ?? '';
+
+            if (!content.trim() && !isStreaming) {
               return null;
             }
+
             return (
-              <View
+              <AIMessage
                 key={message.id}
-                style={[
-                  styles.messageRow,
-                  message.role === 'user' ? styles.messageRowUser : styles.messageRowAi,
-                  index === messages.length - 1 && styles.messageRowLast,
-                ]}
-              >
-                {message.role === 'assistant' && (
-                  <View style={styles.assistantAvatar}>
-                    <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
-                  </View>
-                )}
-                <View style={[styles.messageBubble, message.role === 'user' && styles.userBubble]}>
-                  {message.role === 'assistant' ? (
-                    <ChatAssistantMessage text={content} onOpenFiling={onOpenFiling} />
-                  ) : (
-                    <Text style={styles.userText}>{content}</Text>
-                  )}
-                </View>
-              </View>
+                content={content}
+                isStreaming={isStreaming}
+                onCitationPress={onOpenFiling}
+              />
             );
           })}
 
-          {showTyping && (
-            <View style={styles.typingRow}>
-              <View style={styles.assistantAvatar}>
-                <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
-              </View>
-              <View style={styles.typingDots}>
-                <TypingDot delay={0} />
-                <TypingDot delay={150} />
-                <TypingDot delay={300} />
-              </View>
-            </View>
-          )}
+          {showTyping && <AILoadingMessage />}
         </ScrollView>
 
-        <View style={styles.inputBar}>
-          <TextInput
-            ref={inputRef}
-            style={[styles.input, isFocused && styles.inputFocused]}
-            placeholder={
-              contextType === 'portfolio'
-                ? 'Ask about your portfolio...'
-                : 'Ask about this company...'
-            }
-            placeholderTextColor={DARK_PLACEHOLDER}
-            value={inputText}
-            onChangeText={onChangeInput}
-            multiline={false}
-            editable
-            autoFocus={autoFocus}
-            onFocus={onFocusInput}
-            onBlur={onBlurInput}
-            returnKeyType="send"
-            blurOnSubmit
-            enablesReturnKeyAutomatically={false}
-            onSubmitEditing={handleSendPress}
-          />
+        <View
+          style={[
+            styles.inputBar,
+            { paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 8 : 12) },
+          ]}
+        >
+          <View style={[styles.inputWrap, isFocused && styles.inputWrapFocused]}>
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              placeholder={inputPlaceholder}
+              placeholderTextColor={DARK_PLACEHOLDER}
+              value={inputText}
+              onChangeText={onChangeInput}
+              multiline
+              editable={!isLoading}
+              autoFocus={autoFocus}
+              onFocus={onFocusInput}
+              onBlur={onBlurInput}
+              returnKeyType="default"
+              blurOnSubmit={false}
+            />
+          </View>
+
           <TouchableOpacity
             onPress={handleSendPress}
-            disabled={!canSend}
+            disabled={!hasSendText || isLoading}
             activeOpacity={0.75}
-            style={[styles.sendBtn, canSend && styles.sendBtnActive]}
+            style={[
+              styles.sendBtn,
+              hasSendText && !isLoading && styles.sendBtnActive,
+            ]}
           >
             <Ionicons
               name="arrow-up"
               size={20}
-              color={canSend ? colors.background : colors.textTertiary}
+              color={hasSendText && !isLoading ? colors.background : '#4B5563'}
             />
           </TouchableOpacity>
         </View>
@@ -315,113 +310,52 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     flexGrow: 1,
   },
-  emptyState: { flex: 1 },
-  emptyIconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#0D2B1A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    marginTop: 40,
-    marginBottom: spacing.base,
-  },
-  emptyTitle: {
-    color: colors.textPrimary,
-    fontSize: 17,
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  emptySubtitle: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: 24,
-    marginBottom: spacing.lg,
-  },
-  messageRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    marginBottom: spacing.base,
-  },
-  messageRowUser: { flexDirection: 'row-reverse' },
-  messageRowAi: {},
-  messageRowLast: { marginBottom: 8 },
-  assistantAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#0D2B1A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    marginTop: 2,
-  },
-  messageBubble: { maxWidth: '82%', flex: 1 },
-  userBubble: {
-    backgroundColor: '#0D2B1A',
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: '#1A3A2A',
-    maxWidth: '82%',
-    flex: 0,
-  },
-  userText: {
-    color: colors.textPrimary,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  typingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  typingDots: {
-    flexDirection: 'row',
-    gap: 4,
-    alignItems: 'center',
-  },
   inputBar: {
-    paddingHorizontal: spacing.md,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 8 : 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.background,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: 10,
+  },
+  inputWrap: {
+    flex: 1,
+    backgroundColor: colors.inputBackground,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#2A2A3A',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  inputWrapFocused: {
+    borderColor: colors.accentGreen,
   },
   input: {
     flex: 1,
-    borderRadius: 22,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    color: colors.textPrimary,
     fontSize: 15,
-    borderWidth: 1,
-    borderColor: '#2A2A3A',
-    ...DARK_TEXT_INPUT,
-  },
-  inputFocused: {
-    borderColor: colors.accentGreen,
+    lineHeight: 22,
+    maxHeight: 120,
+    paddingTop: 0,
+    paddingBottom: 0,
   },
   sendBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.border,
+    backgroundColor: colors.inputBackground,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A3A',
     flexShrink: 0,
   },
   sendBtnActive: {
     backgroundColor: colors.accentGreen,
+    borderColor: colors.accentGreen,
   },
 });
