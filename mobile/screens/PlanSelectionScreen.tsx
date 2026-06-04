@@ -16,6 +16,7 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { IAP_PRODUCTS } from '../config/iap';
 import { useAuth } from '../context/AuthContext';
 import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
+import { isBypassAccountEmail } from '../utils/reviewer';
 import { hasActiveSubscription } from '../utils/subscription';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
@@ -98,7 +99,7 @@ export function PlanSelectionScreen({ route, navigation }: Props) {
   }, [fromOnboarding, navigation, user?.email]);
 
   useEffect(() => {
-    if (user && hasActiveSubscription(user, userProfile)) {
+    if (user && (isBypassAccountEmail(user.email) || hasActiveSubscription(user, userProfile))) {
       void finishAndExit();
     }
   }, [user, userProfile, finishAndExit]);

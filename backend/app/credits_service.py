@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models import Credit, Subscription, User
-from backend.app.reviewer import is_apple_reviewer_email
+from backend.app.reviewer import is_bypass_account
 
 GOLD_BASE_CREDITS = 100
 GOLD_MAX_CREDITS = 200
@@ -27,7 +27,7 @@ async def get_or_create_credits(session: AsyncSession, user_id: UUID) -> Credit:
 
 async def get_user_plan_type(session: AsyncSession, user_id: UUID) -> str | None:
     user = await session.get(User, user_id)
-    if user and is_apple_reviewer_email(user.email):
+    if user and is_bypass_account(user.email):
         return "platinum"
     sub = await session.scalar(
         select(Subscription)

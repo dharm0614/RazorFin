@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.database import get_db
 from backend.app.models import User
-from backend.app.reviewer import is_apple_reviewer_user
+from backend.app.reviewer import is_bypass_user
 from config import settings
 
 ALGORITHM = "HS256"
@@ -102,7 +102,7 @@ async def get_active_subscriber(
     user: User = Depends(get_current_user),
 ) -> User:
     """Require an active or trialing subscription."""
-    if is_apple_reviewer_user(user):
+    if is_bypass_user(user):
         return user
     if user.subscription_status not in ("active", "trialing"):
         raise HTTPException(

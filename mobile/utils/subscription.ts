@@ -1,5 +1,5 @@
 import type { MeResponse, UserProfile } from '../api/types';
-import { isAppleReviewerEmail } from './reviewer';
+import { isBypassAccountEmail } from './reviewer';
 
 const ACTIVE_STATUSES = new Set(['active', 'trialing']);
 
@@ -8,7 +8,7 @@ export function hasActiveSubscription(
   user: MeResponse | null | undefined,
   profile?: UserProfile | null
 ): boolean {
-  if (isAppleReviewerEmail(user?.email)) {
+  if (isBypassAccountEmail(user?.email)) {
     return true;
   }
   if (user?.has_active_subscription === true) {

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { OnboardingStepHeader } from '../../components/onboarding/OnboardingStepHeader';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { colors, spacing, typography } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
@@ -18,6 +19,7 @@ export function OnboardingWelcomeScreen({ navigation }: Props) {
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing['3xl'] }]}>
       <View style={styles.content}>
+        <OnboardingStepHeader step={2} title="Connect your portfolio" />
         <Text style={styles.greeting}>Welcome, {firstName}</Text>
         <Text style={styles.subtitle}>
           Connect your brokerage and we will show you what changed in the companies you own.

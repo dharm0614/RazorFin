@@ -4,11 +4,15 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { OnboardingStepHeader } from '../../components/onboarding/OnboardingStepHeader';
 import { HighlightedText } from '../../components/HighlightedText';
+import { useAuth } from '../../context/AuthContext';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { colors, radius, spacing, typography } from '../../constants/theme';
 import { useOnboardingFlow } from '../../context/OnboardingFlowContext';
 import { navigationRef } from '../../navigation/navigationRef';
+import { completeOnboardingForUser } from '../../utils/completeOnboarding';
+import { isBypassAccountEmail } from '../../utils/reviewer';
 import type { OnboardingStackParamList } from '../../navigation/types';
 import { formatFilingSubtext } from '../../utils/filingActivity';
 
@@ -58,6 +62,7 @@ export function OnboardingReceiptsPreviewScreen({ navigation }: Props) {
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing['3xl'] }]}
         showsVerticalScrollIndicator={false}
       >
+        <OnboardingStepHeader step={5} title="Filing intelligence preview" />
         <Text style={styles.heading}>See exactly what changed</Text>
         <Text style={styles.meta}>
           {teaser.company_name} · {formatFilingSubtext(teaser.filing_type, teaser.filed_at)}
@@ -94,10 +99,23 @@ export function OnboardingReceiptsPreviewScreen({ navigation }: Props) {
           ))}
         </View>
 
-        <PressableScale style={styles.trialBtn} onPress={goToPlanSelection}>
-          <Text style={styles.trialBtnText}>Start Free Trial</Text>
+        <PressableScale
+          style={styles.trialBtn}
+          onPress={() => {
+            if (bypassPaywall) {
+              void finishOnboarding();
+              return;
+            }
+            goToPlanSelection();
+          }}
+        >
+          <Text style={styles.trialBtnText}>
+            {bypassPaywall ? 'Continue to app' : 'Start Free Trial'}
+          </Text>
         </PressableScale>
-        <Text style={styles.trialNote}>14-day free trial · Cancel anytime</Text>
+        {!bypassPaywall ? (
+          <Text style={styles.trialNote}>14-day free trial · Cancel anytime</Text>
+        ) : null}
       </ScrollView>
     </View>
   );

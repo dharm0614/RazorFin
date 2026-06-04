@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { OnboardingFlowProvider } from '../context/OnboardingFlowContext';
 import { screenTransition } from '../constants/theme';
+import { OnboardingIntroCarouselScreen } from '../screens/onboarding/OnboardingIntroCarouselScreen';
 import { OnboardingPortfolioRevealScreen } from '../screens/onboarding/OnboardingPortfolioRevealScreen';
 import { OnboardingReceiptsPreviewScreen } from '../screens/onboarding/OnboardingReceiptsPreviewScreen';
 import { OnboardingSyncLoadingScreen } from '../screens/onboarding/OnboardingSyncLoadingScreen';
@@ -16,8 +17,9 @@ export function OnboardingNavigator() {
     <OnboardingFlowProvider>
       <Stack.Navigator
         screenOptions={{ ...screenTransition, headerShown: false }}
-        initialRouteName="OnboardingWelcome"
+        initialRouteName="OnboardingIntro"
       >
+        <Stack.Screen name="OnboardingIntro" component={OnboardingIntroCarouselScreen} />
         <Stack.Screen name="OnboardingWelcome" component={OnboardingWelcomeScreen} />
         <Stack.Screen name="OnboardingSyncLoading" component={OnboardingSyncLoadingScreen} />
         <Stack.Screen name="OnboardingPortfolioReveal" component={OnboardingPortfolioRevealScreen} />

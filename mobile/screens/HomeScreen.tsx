@@ -29,12 +29,10 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { SpinningLogoRefresh } from '../components/ui/SpinningLogoRefresh';
 import { HomeSkeleton } from '../components/ui/HomeSkeleton';
 import { PressableScale } from '../components/ui/PressableScale';
-import { DEMO_HOLDINGS } from '../constants/demoPortfolio';
 import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useTrial } from '../context/TrialContext';
-import { hasActiveSubscription } from '../utils/subscription';
 import { usePlaidLink } from '../hooks/usePlaidLink';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import type { HomeStackParamList } from '../navigation/types';
@@ -60,8 +58,7 @@ export function HomeScreen({ navigation }: Props) {
   const [newTicker, setNewTicker] = useState('');
   const [adding, setAdding] = useState(false);
 
-  const isDemoMode = !hasActiveSubscription(user, userProfile) && holdings.length === 0;
-  const displayHoldings = holdings.length > 0 ? holdings : isDemoMode ? DEMO_HOLDINGS : [];
+  const displayHoldings = holdings;
   const tickers = useMemo(() => displayHoldings.map((h) => h.ticker), [displayHoldings]);
   const { prices, loading: pricesLoading, refresh: refreshPrices } = useLiveStockPrices(tickers);
 
@@ -118,7 +115,7 @@ export function HomeScreen({ navigation }: Props) {
 
   const plan = userProfile?.plan_type ?? user?.plan_type;
   const maxCompanies = plan === 'platinum' ? 999 : 15;
-  const canAdd = !isDemoMode && holdings.length < maxCompanies;
+  const canAdd = holdings.length < maxCompanies;
   const firstName = displayFirstName(user?.first_name, user?.email ?? '');
   /** Extra scroll room so the last card clears the FAB; list ends above the fixed chat bar. */
   const listBottomPadding = spacing['2xl'];
@@ -235,7 +232,7 @@ export function HomeScreen({ navigation }: Props) {
     navigation.navigate('Chat', { ticker, autoFocus: true });
   };
 
-  const showPlaidBanner = !isPlaidConnected && displayHoldings.length > 0 && !isDemoMode;
+  const showPlaidBanner = !isPlaidConnected && displayHoldings.length > 0;
   const showEmpty = displayHoldings.length === 0;
 
   const scrollListHeader = (
@@ -384,11 +381,7 @@ export function HomeScreen({ navigation }: Props) {
                             })
                         : undefined
                     }
-                    onRemove={
-                      !isDemoMode
-                        ? () => confirmRemoveWatchlist(item.ticker)
-                        : undefined
-                    }
+                    onRemove={() => confirmRemoveWatchlist(item.ticker)}
                   />
                 ))}
               </View>
@@ -437,7 +430,7 @@ export function HomeScreen({ navigation }: Props) {
                       })
                   : undefined
               }
-              onRemove={!isDemoMode ? () => confirmRemove(item.ticker) : undefined}
+              onRemove={() => confirmRemove(item.ticker)}
             />
           )}
           refreshControl={

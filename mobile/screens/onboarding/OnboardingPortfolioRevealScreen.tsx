@@ -4,6 +4,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { OnboardingStepHeader } from '../../components/onboarding/OnboardingStepHeader';
 import { CompanyCard } from '../../components/CompanyCard';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../../constants/theme';
@@ -40,12 +41,16 @@ export function OnboardingPortfolioRevealScreen({ navigation }: Props) {
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing['3xl'] }]}
         showsVerticalScrollIndicator={false}
       >
+        <OnboardingStepHeader
+          step={4}
+          title={mode === 'demo' ? 'Preview with sample holdings' : 'Your synced portfolio'}
+        />
         <Text style={styles.heading}>
-          {mode === 'demo' ? 'Your demo portfolio' : 'Your portfolio'}
+          {mode === 'demo' ? 'Portfolio preview' : 'Your portfolio'}
         </Text>
         {mode === 'demo' && (
           <Text style={styles.demoNote}>
-            Sample holdings — connect Plaid anytime to sync your real portfolio.
+            Sample data for onboarding only — connect Plaid on the home screen for your real holdings.
           </Text>
         )}
 
@@ -103,7 +108,7 @@ export function OnboardingPortfolioRevealScreen({ navigation }: Props) {
         ))}
 
         <PressableScale style={styles.continueBtn} onPress={goToReceipts}>
-          <Text style={styles.continueBtnText}>See filing preview</Text>
+          <Text style={styles.continueBtnText}>Continue to filing preview</Text>
         </PressableScale>
       </ScrollView>
     </View>

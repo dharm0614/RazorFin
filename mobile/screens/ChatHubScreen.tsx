@@ -14,17 +14,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { portfolio } from '../api/client';
 import type { Holding } from '../api/types';
 import { PressableScale } from '../components/ui/PressableScale';
-import { DEMO_HOLDINGS } from '../constants/demoPortfolio';
 import { colors, radius, spacing, typography } from '../constants/theme';
-import { useAuth } from '../context/AuthContext';
-import { hasActiveSubscription } from '../utils/subscription';
 import type { ChatStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<ChatStackParamList, 'ChatHub'>;
 
 export function ChatHubScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { user, userProfile } = useAuth();
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -48,8 +44,7 @@ export function ChatHubScreen({ navigation }: Props) {
     }, [load])
   );
 
-  const isDemoMode = !hasActiveSubscription(user, userProfile) && holdings.length === 0;
-  const displayHoldings = holdings.length > 0 ? holdings : isDemoMode ? DEMO_HOLDINGS : [];
+  const displayHoldings = holdings;
 
   const openChat = (ticker: string) => {
     navigation.navigate('Chat', {

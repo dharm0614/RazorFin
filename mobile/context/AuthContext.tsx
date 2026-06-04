@@ -16,9 +16,7 @@ import {
 } from '../api/client';
 import type { MeResponse, RegisterPayload, UserProfile } from '../api/types';
 import { syncPushTokensWithBackend } from '../services/notifications';
-import { isAppleReviewerEmail } from '../utils/reviewer';
-import { emitOnboardingCompleted } from '../utils/onboardingGate';
-import { setOnboardingCompleted } from '../utils/onboardingStorage';
+import { clearOnboardingCompleted } from '../utils/onboardingStorage';
 
 interface AuthContextValue {
   token: string | null;
@@ -95,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload) => {
       const result = await auth.register(payload);
+      await clearOnboardingCompleted(payload.email);
       await setStoredToken(result.access_token);
       setToken(result.access_token);
       try {

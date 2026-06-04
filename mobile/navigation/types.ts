@@ -55,6 +55,7 @@ export type MainTabParamList = {
 };
 
 export type OnboardingStackParamList = {
+  OnboardingIntro: undefined;
   OnboardingWelcome: undefined;
   OnboardingSyncLoading: { mode: 'plaid' | 'demo' };
   OnboardingPortfolioReveal: undefined;

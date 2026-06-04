@@ -33,7 +33,7 @@ from backend.app.email_service import (
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
 from backend.app.reviewer import (
     APP_DEEP_LINK_EMAIL_VERIFIED,
-    is_apple_reviewer_user,
+    is_bypass_user,
     is_bypass_verification_email,
 )
 from config import settings
@@ -124,7 +124,7 @@ async def _unique_referral_code(session: AsyncSession) -> str:
 
 
 def _latest_plan_type(user: User) -> Optional[str]:
-    if is_apple_reviewer_user(user):
+    if is_bypass_user(user):
         return "platinum"
     if not user.subscriptions:
         return None
@@ -133,19 +133,19 @@ def _latest_plan_type(user: User) -> Optional[str]:
 
 
 def _effective_email_verified(user: User) -> bool:
-    if is_bypass_verification_email(user.email) or is_apple_reviewer_user(user):
+    if is_bypass_user(user):
         return True
     return user.email_verified
 
 
 def _effective_subscription_status(user: User) -> str:
-    if is_apple_reviewer_user(user):
+    if is_bypass_user(user):
         return "active"
     return user.subscription_status
 
 
 def _has_active_subscription(user: User) -> bool:
-    if is_apple_reviewer_user(user):
+    if is_bypass_user(user):
         return True
     status = _effective_subscription_status(user).lower()
     if status in ("active", "trialing"):
