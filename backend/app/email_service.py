@@ -103,6 +103,47 @@ def send_verification_email(
     return sent
 
 
+def verification_success_page(*, deep_link: str) -> str:
+    """HTML shown in Safari after the user taps the verify link in email."""
+    safe_link = html.escape(deep_link)
+    return f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Email verified — RazorFin</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; text-align: center;">
+        <h1 style="color: {_BRAND_GREEN}; font-size: 24px;">RazorFin</h1>
+        <p style="color: #333; font-size: 18px; font-weight: 600;">Your email is verified.</p>
+        <p style="color: #666; font-size: 16px;">You can return to the RazorFin app and sign in.</p>
+        <a href="{safe_link}" style="display: inline-block; background-color: {_BRAND_GREEN}; color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; margin: 24px 0;">Open RazorFin</a>
+        <p style="color: #999; font-size: 13px;">If the button does not open the app, switch back to RazorFin manually — your account is ready.</p>
+    </body>
+    </html>
+    """
+
+
+def verification_error_page(*, message: str) -> str:
+    safe_message = html.escape(message)
+    return f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Verification failed — RazorFin</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; text-align: center;">
+        <h1 style="color: {_BRAND_GREEN}; font-size: 24px;">RazorFin</h1>
+        <p style="color: #c0392b; font-size: 16px;">{safe_message}</p>
+        <p style="color: #666; font-size: 14px;">Open the app and tap &quot;Resend verification email&quot; to get a new link.</p>
+    </body>
+    </html>
+    """
+
+
 def send_welcome_email(*, to_email: str, first_name: str) -> bool:
     """Send welcome email after successful email verification."""
     safe_name = html.escape(first_name)

@@ -10,6 +10,7 @@ from uuid import UUID
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,7 +124,7 @@ def _latest_plan_type(user: User) -> Optional[str]:
 
 
 def _effective_email_verified(user: User) -> bool:
-    if is_apple_reviewer_user(user):
+    if is_bypass_verification_email(user.email) or is_apple_reviewer_user(user):
         return True
     return user.email_verified
 
@@ -204,7 +205,11 @@ async def register(
             detail=f"Stripe customer creation failed: {exc.user_message or str(exc)}",
         ) from exc
 
-    await _issue_verification_email(user, request)
+    if is_bypass_verification_email(user.email):
+        user.email_verified = True
+        user.email_verification_token = None
+    else:
+        await _issue_verification_email(user, request)
     db.add(Credit(user_id=user.id, credits_remaining=100, credits_used=0))
     await db.commit()
     await db.refresh(user)
@@ -300,7 +305,7 @@ async def resend_verification(
     user = await db.get(User, current.id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    if user.email_verified:
+    if user.email_verified or is_bypass_verification_email(user.email):
         return {"message": "Email already verified"}
 
     await _issue_verification_email(user, request)
@@ -351,30 +356,36 @@ async def register_device(
     return RegisterDeviceResponse(success=True, message="Device registered")
 
 
-@router.get("/verify-email", response_model=VerifyEmailResponse)
+@router.get("/verify-email")
 async def verify_email(
     token: str = Query(..., min_length=10),
     db: AsyncSession = Depends(get_db),
-) -> VerifyEmailResponse:
+) -> HTMLResponse:
     user = await db.scalar(
         select(User).where(User.email_verification_token == token)
     )
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification link",
+        return HTMLResponse(
+            content=verification_error_page(
+                message="Invalid or expired verification link.",
+            ),
+            status_code=400,
         )
 
-    user.email_verified = True
-    user.email_verification_token = None
-    await db.commit()
+    already_verified = user.email_verified
+    if not already_verified:
+        user.email_verified = True
+        user.email_verification_token = None
+        await db.commit()
+        send_welcome_email(
+            to_email=user.email,
+            first_name=user.first_name or "there",
+        )
+    else:
+        user.email_verification_token = None
+        await db.commit()
 
-    send_welcome_email(
-        to_email=user.email,
-        first_name=user.first_name or "there",
-    )
-
-    return VerifyEmailResponse(
-        email_verified=True,
-        message="Email verified successfully",
+    return HTMLResponse(
+        content=verification_success_page(deep_link=APP_DEEP_LINK_EMAIL_VERIFIED),
+        status_code=200,
     )

@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './context/AuthContext';
 import { colors } from './constants/theme';
 import { AppNavigator } from './navigation/AppNavigator';
+import { EmailVerificationDeepLinkHandler } from './components/EmailVerificationDeepLinkHandler';
 import { PushNotificationHandler } from './components/PushNotificationHandler';
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
       <SafeAreaProvider>
         <KeyboardProvider>
           <AuthProvider>
+            <EmailVerificationDeepLinkHandler />
             <PushNotificationHandler />
             <AppNavigator />
             <StatusBar style="light" backgroundColor={colors.primaryDark} />
