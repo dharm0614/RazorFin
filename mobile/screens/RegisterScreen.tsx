@@ -17,7 +17,7 @@ import { COLORS } from '../config';
 import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../navigation/types';
-import { isEmailAlreadyRegisteredError } from '../utils/apiErrors';
+import { formatApiError, isEmailAlreadyRegisteredError } from '../utils/apiErrors';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
 
@@ -118,7 +118,9 @@ export function RegisterScreen({ navigation }: Props) {
       if (isEmailAlreadyRegisteredError(error)) {
         setEmailError('duplicate');
       } else {
-        setSubmitError('Something went wrong. Please check your details and try again.');
+        setSubmitError(
+          formatApiError(error, 'Registration failed. Please try again.')
+        );
       }
     } finally {
       setLoading(false);
