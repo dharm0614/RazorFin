@@ -15,6 +15,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { companies, portfolio } from '../api/client';
 import type { CompanySearchResult, Holding } from '../api/types';
 import { COLORS } from '../config';
+import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { PressableScale } from '../components/ui/PressableScale';
 import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
@@ -22,7 +23,6 @@ import { portfolioEvents } from '../utils/portfolioEvents';
 
 const SEARCH_BORDER = '#E5E7EB';
 const SEARCH_BG = '#F9FAFB';
-const SEARCH_PLACEHOLDER = '#9CA3AF';
 const SEARCH_ICON = '#374151';
 const DEBOUNCE_MS = 300;
 
@@ -188,7 +188,7 @@ export function SearchScreen({ navigation }: Props) {
         <TextInput
           style={styles.search}
           placeholder="Search ticker or company"
-          placeholderTextColor={SEARCH_PLACEHOLDER}
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           value={query}
           onChangeText={setQuery}
           autoCapitalize="characters"
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     fontSize: 16,
-    color: COLORS.text,
+    ...LIGHT_TEXT_INPUT,
   },
   hint: {
     textAlign: 'center',

@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { user as userApi } from '../api/client';
+import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
 import { colors, radius, spacing } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
@@ -123,7 +124,7 @@ export function TrialBottomSheet({
             value={referralInput}
             onChangeText={setReferralInput}
             placeholder="Referral or creator code (optional)"
-            placeholderTextColor={colors.textTertiary}
+            placeholderTextColor={DARK_PLACEHOLDER}
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -269,9 +270,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     fontSize: 15,
-    color: colors.textPrimary,
     marginBottom: spacing.md,
-    backgroundColor: colors.inputBackground,
+    ...DARK_TEXT_INPUT,
   },
   cta: {
     height: 52,

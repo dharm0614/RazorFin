@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 
 import { notes as notesApi } from '../api/client';
+import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from './ui/PressableScale';
 
@@ -64,7 +65,7 @@ export function MyNotesSection({ ticker, alertId, filingId }: Props) {
             style={styles.input}
             multiline
             placeholder="Add your thoughts on this filing change. Your notes are private and only visible to you."
-            placeholderTextColor={colors.textSecondary}
+            placeholderTextColor={DARK_PLACEHOLDER}
             value={text}
             onChangeText={setText}
           />
@@ -97,15 +98,14 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   input: {
-    backgroundColor: colors.cardBackground,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.base,
     minHeight: 100,
     fontSize: 14,
-    color: colors.textPrimary,
     textAlignVertical: 'top',
+    ...DARK_TEXT_INPUT,
   },
   saveBtn: {
     marginTop: spacing.sm,

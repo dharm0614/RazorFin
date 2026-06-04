@@ -14,6 +14,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { COLORS } from '../config';
+import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../navigation/types';
 
@@ -75,7 +76,7 @@ export function LoginScreen({ navigation }: Props) {
         <TextInput
           style={styles.input}
           placeholder="you@email.com"
-          placeholderTextColor={COLORS.gray600}
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           autoCapitalize="none"
           keyboardType="email-address"
           autoComplete="email"
@@ -92,7 +93,7 @@ export function LoginScreen({ navigation }: Props) {
           <TextInput
             style={[styles.input, styles.passwordInput]}
             placeholder="Your password"
-            placeholderTextColor={COLORS.gray600}
+            placeholderTextColor={LIGHT_PLACEHOLDER}
             secureTextEntry={!showPassword}
             autoComplete="password"
             value={password}
@@ -152,9 +153,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     fontSize: 16,
-    color: COLORS.text,
-    backgroundColor: COLORS.white,
     marginBottom: 16,
+    ...LIGHT_TEXT_INPUT,
   },
   passwordRow: { marginBottom: 4 },
   passwordInput: { marginBottom: 6 },

@@ -14,6 +14,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 
 import { referral } from '../api/client';
 import { COLORS } from '../config';
+import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../navigation/types';
 import { isEmailAlreadyRegisteredError } from '../utils/apiErrors';
@@ -59,6 +60,8 @@ export function RegisterScreen({ navigation }: Props) {
   const [emailError, setEmailError] = useState<'duplicate' | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [showReferralInput, setShowReferralInput] = useState(false);
+  const [referralCode, setReferralCode] = useState('');
 
   const passwordsMatch =
     password.length > 0 && confirmPassword.length > 0 && password === confirmPassword;
@@ -138,6 +141,7 @@ export function RegisterScreen({ navigation }: Props) {
         <TextInput
           style={styles.input}
           placeholder="First name"
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           autoCapitalize="words"
           value={firstName}
           onChangeText={(text) => {
@@ -150,6 +154,7 @@ export function RegisterScreen({ navigation }: Props) {
         <TextInput
           style={styles.input}
           placeholder="Last name"
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           autoCapitalize="words"
           value={lastName}
           onChangeText={(text) => {
@@ -162,6 +167,7 @@ export function RegisterScreen({ navigation }: Props) {
         <TextInput
           style={styles.input}
           placeholder="Email"
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           autoCapitalize="none"
           keyboardType="email-address"
           autoComplete="email"
@@ -187,6 +193,7 @@ export function RegisterScreen({ navigation }: Props) {
         <TextInput
           style={styles.input}
           placeholder="Password (8+ characters)"
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           secureTextEntry={!showPassword}
           autoComplete="password-new"
           value={password}
@@ -226,6 +233,7 @@ export function RegisterScreen({ navigation }: Props) {
           <TextInput
             style={styles.input}
             placeholder="RAZOR code (optional)"
+            placeholderTextColor={LIGHT_PLACEHOLDER}
             autoCapitalize="characters"
             value={referralCode}
             onChangeText={setReferralCode}
@@ -297,9 +305,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     fontSize: 16,
-    color: COLORS.text,
     marginBottom: 14,
     justifyContent: 'center',
+    ...LIGHT_TEXT_INPUT,
   },
   inputError: { borderColor: COLORS.red },
   inlineError: INLINE_ERROR,

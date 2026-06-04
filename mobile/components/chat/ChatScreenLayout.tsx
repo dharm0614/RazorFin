@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatAssistantMessage } from '../ChatAssistantMessage';
 import { SuggestedQuestions } from '../SuggestedQuestions';
 import { TypingDot } from '../TypingDot';
+import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../../constants/textInput';
 import { colors, spacing } from '../../constants/theme';
 import type { ChatContextType } from '../../navigation/chatParams';
 
@@ -196,7 +197,7 @@ export function ChatScreenLayout({
             ref={inputRef}
             style={[styles.input, isFocused && styles.inputFocused]}
             placeholder="Ask about this company..."
-            placeholderTextColor={colors.textTertiary}
+            placeholderTextColor={DARK_PLACEHOLDER}
             value={inputText}
             onChangeText={onChangeInput}
             multiline={false}
@@ -392,14 +393,13 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    backgroundColor: colors.inputBackground,
     borderRadius: 22,
     paddingHorizontal: spacing.md,
     paddingVertical: 11,
-    color: colors.textPrimary,
     fontSize: 15,
     borderWidth: 1,
     borderColor: '#2A2A3A',
+    ...DARK_TEXT_INPUT,
   },
   inputFocused: {
     borderColor: colors.accentGreen,

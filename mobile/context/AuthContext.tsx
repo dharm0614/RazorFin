@@ -99,6 +99,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setToken(result.access_token);
       try {
         await refreshUser();
+        try {
+          await syncPushTokensWithBackend();
+        } catch {
+          // Push registration is best-effort after registration.
+        }
       } catch {
         // Account was created; allow navigation to email verification even if /me fails briefly.
         setUser({

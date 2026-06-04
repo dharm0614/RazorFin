@@ -30,6 +30,7 @@ import { SpinningLogoRefresh } from '../components/ui/SpinningLogoRefresh';
 import { HomeSkeleton } from '../components/ui/HomeSkeleton';
 import { PressableScale } from '../components/ui/PressableScale';
 import { DEMO_HOLDINGS } from '../constants/demoPortfolio';
+import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useTrial } from '../context/TrialContext';
@@ -476,7 +477,7 @@ export function HomeScreen({ navigation }: Props) {
             <TextInput
               style={styles.input}
               placeholder="Ticker (e.g. AAPL)"
-              placeholderTextColor={colors.textTertiary}
+              placeholderTextColor={DARK_PLACEHOLDER}
               autoCapitalize="characters"
               value={newTicker}
               onChangeText={setNewTicker}
@@ -608,8 +609,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
     ...typography.body,
-    backgroundColor: colors.background,
-    color: colors.textPrimary,
+    ...DARK_TEXT_INPUT,
   },
   modalPrimary: {
     backgroundColor: colors.accentGreen,

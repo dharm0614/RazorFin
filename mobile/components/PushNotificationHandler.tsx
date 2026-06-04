@@ -5,13 +5,23 @@ import { useAuth } from '../context/AuthContext';
 import {
   navigateToAlertDetail,
   navigateToCompanyProfile,
+  navigateToEarningsBrief,
 } from '../navigation/navigationRef';
 import { syncPushTokensWithBackend } from '../services/notifications';
 
 function handleNotificationData(data: Record<string, unknown>) {
+  const type = typeof data.type === 'string' ? data.type : null;
   const alertId = typeof data.alert_id === 'string' ? data.alert_id : null;
   const ticker = typeof data.ticker === 'string' ? data.ticker : null;
 
+  if (type === 'earnings_brief' && ticker) {
+    navigateToEarningsBrief(ticker);
+    return;
+  }
+  if (type === 'filing_alert' && ticker) {
+    navigateToCompanyProfile(ticker);
+    return;
+  }
   if (alertId) {
     navigateToAlertDetail(alertId, ticker ?? undefined);
     return;

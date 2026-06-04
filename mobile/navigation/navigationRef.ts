@@ -34,3 +34,8 @@ export function navigateToCompanyProfile(ticker: string): void {
     },
   });
 }
+
+export function navigateToEarningsBrief(ticker: string): void {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate('EarningsBrief', { ticker });
+}
