@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import { portfolio, alerts as alertsApi, watchlist as watchlistApi } from '../api/client';
 import type { Holding, PortfolioPulse, WatchlistItem } from '../api/types';
@@ -316,7 +317,11 @@ export function HomeScreen({ navigation }: Props) {
   const headerBar = (
     <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
       <View style={styles.headerRow}>
-        <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
+        <Image
+          source={require('../assets/icon.png')}
+          style={styles.headerLogo}
+          resizeMode="contain"
+        />
         <Text style={styles.headerBrand}>RazorFin</Text>
         <View style={{ flex: 1 }} />
         <PressableScale
@@ -564,7 +569,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerLogo: { width: 28, height: 28, marginRight: spacing.sm },
+  headerLogo: {
+    width: 28,
+    height: 28,
+    marginRight: spacing.sm,
+    backgroundColor: 'transparent',
+  },
+  modalKeyboard: { flex: 1 },
   headerBrand: {
     ...typography.title,
     color: colors.textPrimary,

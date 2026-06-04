@@ -209,7 +209,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   const filingRows = (profile.recent_filing_activity ?? []).slice(0, 3);
   const hasInsiderActivity = (profile.insider_timeline ?? []).length > 0;
   const hasTranscripts = (profile.recent_transcripts ?? []).length > 0;
-  const hasRecentAlerts = profile.recent_alerts.length > 0;
+  const hasRecentAlerts = (profile.recent_alerts ?? []).length > 0;
   const hasUpcomingEarnings = Boolean(profile.upcoming_earnings);
 
   const filingDateLabel = profile.last_filing_date
@@ -373,7 +373,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
           open={expanded === 'alerts'}
           onPress={() => setExpanded(expanded === 'alerts' ? null : 'alerts')}
         >
-          {profile.recent_alerts.map((a) => (
+          {(profile.recent_alerts ?? []).map((a) => (
             <TouchableOpacity
               key={a.id}
               onPress={() => openAlert(a.id)}

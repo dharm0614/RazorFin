@@ -50,15 +50,6 @@ export function SearchScreen({ navigation }: Props) {
   );
 
   useEffect(() => {
-    const unsub = portfolioEvents.onAdded(() => {
-      void loadPortfolio();
-    });
-    return () => {
-      unsub();
-    };
-  }, [loadPortfolio]);
-
-  useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
       setResults([]);
@@ -113,7 +104,11 @@ export function SearchScreen({ navigation }: Props) {
       build_status: 'building',
       data_status: 'fetching',
     };
-    setPortfolioTickers((prev) => new Set([...prev, ticker]));
+    setPortfolioTickers((prev) => {
+      const next = new Set(prev);
+      next.add(ticker);
+      return next;
+    });
     portfolioEvents.emitAdded(optimistic);
 
     try {
@@ -218,6 +213,7 @@ export function SearchScreen({ navigation }: Props) {
         <FlatList
           data={results}
           keyExtractor={(item) => item.ticker}
+          extraData={portfolioTickers}
           renderItem={renderItem}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContent}

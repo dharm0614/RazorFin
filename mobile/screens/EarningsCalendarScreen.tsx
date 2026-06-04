@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderLight,
   },
-  ticker: { fontWeight: '700', fontSize: 16 },
-  name: { ...typography.caption, color: colors.textSecondary, marginTop: 2 },
-  briefTag: { ...typography.micro, color: colors.primaryDark, fontWeight: '600' },
+  ticker: { fontWeight: '700', fontSize: 16, color: colors.textPrimary },
+  name: { fontSize: 13, color: colors.textPrimary, marginTop: 2, opacity: 0.85 },
+  briefTag: { ...typography.micro, color: colors.accentGreen, fontWeight: '600' },
 });
