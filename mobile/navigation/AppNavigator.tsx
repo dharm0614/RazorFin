@@ -204,6 +204,11 @@ function ChatNavigator() {
         component={ChatScreen}
         options={{ title: 'Ask AI', headerShown: false }}
       />
+      <ChatStack.Screen
+        name="FilingDetail"
+        component={FilingDetailScreen}
+        options={{ headerShown: false }}
+      />
     </ChatStack.Navigator>
   );
 }

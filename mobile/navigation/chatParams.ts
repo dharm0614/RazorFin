@@ -3,7 +3,8 @@ export type ChatContextType =
   | 'pre_earnings_brief'
   | 'company_profile'
   | 'alert_detail'
-  | 'general';
+  | 'general'
+  | 'portfolio';
 
 export type ChatScreenParams = {
   ticker: string;

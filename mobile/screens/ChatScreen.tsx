@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, TextInput } from 'react-native';
+import { Alert, Keyboard, TextInput } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { chat } from '../api/client';
+import { chat, filings } from '../api/client';
 import type { Receipt } from '../api/types';
 import { ChatScreenLayout, type ChatLayoutMessage } from '../components/chat/ChatScreenLayout';
 import { useTrial } from '../context/TrialContext';
@@ -39,6 +39,7 @@ function contextLabelFor(
   if (contextType === 'pre_earnings_brief') return `Asking about ${ticker} Pre-Earnings Brief`;
   if (contextType === 'company_profile') return `${ticker} Company Profile`;
   if (contextType === 'alert_detail') return `${ticker} Alert`;
+  if (contextType === 'portfolio') return 'Your portfolio';
   return null;
 }
 
@@ -83,25 +84,41 @@ export function ChatScreen({ route, navigation }: Props) {
 
   const openFiling = useCallback(
     (targetFilingId: string, sectionName: string) => {
-      const params = {
-        ticker,
-        filingId: targetFilingId,
-        highlight: sectionName.replace(/_/g, ' '),
-      };
-      const state = navigation.getState();
-      if ((state.routeNames as string[]).includes('FilingDetail')) {
-        (navigation as { navigate: (s: string, p: object) => void }).navigate(
-          'FilingDetail',
-          params
-        );
-        return;
-      }
-      if (navigationRef.isReady()) {
-        navigationRef.navigate('Main', {
-          screen: 'Home',
-          params: { screen: 'FilingDetail', params },
-        });
-      }
+      void (async () => {
+        const highlight = sectionName.replace(/_/g, ' ');
+        let resolvedTicker = ticker;
+        if (resolvedTicker === 'PORTFOLIO' || !resolvedTicker) {
+          try {
+            const content = await filings.getContent(targetFilingId, highlight);
+            resolvedTicker = content.ticker;
+          } catch {
+            Alert.alert(
+              'Filing unavailable',
+              'This source document could not be loaded.'
+            );
+            return;
+          }
+        }
+        const params = {
+          ticker: resolvedTicker,
+          filingId: targetFilingId,
+          highlight,
+        };
+        const state = navigation.getState();
+        if ((state.routeNames as string[]).includes('FilingDetail')) {
+          (navigation as { navigate: (s: string, p: object) => void }).navigate(
+            'FilingDetail',
+            params
+          );
+          return;
+        }
+        if (navigationRef.isReady()) {
+          navigationRef.navigate('Main', {
+            screen: 'Home',
+            params: { screen: 'FilingDetail', params },
+          });
+        }
+      })();
     },
     [navigation, ticker]
   );

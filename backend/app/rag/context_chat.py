@@ -110,6 +110,15 @@ def build_search_query(
             f"recent alerts {expanded}"
         )
 
+    if context_type == "portfolio":
+        holdings = (context_data or {}).get("holdings") or []
+        tickers = " ".join(
+            str(h.get("ticker", "")).upper()
+            for h in holdings
+            if isinstance(h, dict) and h.get("ticker")
+        )
+        return f"portfolio holdings {tickers} SEC filings earnings {expanded}"
+
     if t:
         return f"{company} {t} {expanded}"
 
@@ -148,6 +157,29 @@ async def fetch_supporting_chunks(
         return [], 0
 
 
+async def fetch_portfolio_chunks(
+    question: str,
+    portfolio_tickers: list[str],
+    context_data: Optional[dict[str, Any]] = None,
+    source_types: Optional[Sequence[str]] = None,
+    per_ticker_limit: int = 4,
+) -> tuple[list[Chunk], int]:
+    """Retrieve filing excerpts across all portfolio holdings."""
+    all_chunks: list[Chunk] = []
+    total_matches = 0
+    for t in portfolio_tickers[:10]:
+        chunks, count = await fetch_supporting_chunks(
+            question=question,
+            ticker=t,
+            context_type="portfolio",
+            context_data=context_data,
+            source_types=source_types,
+        )
+        total_matches += count
+        all_chunks.extend(chunks[:per_ticker_limit])
+    return all_chunks, total_matches
+
+
 async def prepare_chat(
     question: str,
     ticker: Optional[str] = None,
@@ -157,63 +189,97 @@ async def prepare_chat(
     filing_type: Optional[str] = None,
     filing_id: Optional[str] = None,
     source_types: Optional[Sequence[str]] = None,
+    user_id: Optional[UUID] = None,
+    db: Optional[Any] = None,
 ) -> PreparedChat:
     """Build prompts: always answer from Claude knowledge; filings are supplementary."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from backend.app.portfolio_context import build_portfolio_context
+
+    is_portfolio = context_type == "portfolio" or (ticker or "").upper() == "PORTFOLIO"
     ticker_upper = (ticker or "").strip().upper()
     if not ticker_upper and context_data:
         ticker_upper = str(context_data.get("ticker") or "").strip().upper()
 
-    if not ticker_upper:
-        return PreparedChat(
-            system_prompt=CHAT_SYSTEM_PROMPT,
-            user_message="",
-            chunks=[],
-            chunks_retrieved=0,
-            ticker="",
-            instant_answer=(
-                "Please select a company to ask about, or open a company screen first."
-            ),
-        )
+    portfolio_context = ""
+    portfolio_tickers: list[str] = []
 
-    chunks, match_count = await fetch_supporting_chunks(
-        question=question,
-        ticker=ticker_upper,
-        context_type=context_type,
-        context_data=context_data,
-        filing_type=filing_type,
-        filing_id=filing_id,
-        source_types=source_types,
-    )
+    if is_portfolio and db is not None and isinstance(db, AsyncSession) and user_id:
+        portfolio_context, portfolio_tickers = await build_portfolio_context(db, user_id)
+        if not portfolio_tickers:
+            return PreparedChat(
+                system_prompt=CHAT_SYSTEM_PROMPT,
+                user_message="",
+                chunks=[],
+                chunks_retrieved=0,
+                ticker="PORTFOLIO",
+                instant_answer=(
+                    "Add companies to your portfolio first, then I can answer questions "
+                    "about your holdings."
+                ),
+            )
+        ticker_upper = "PORTFOLIO"
+        chunks, match_count = await fetch_portfolio_chunks(
+            question=question,
+            portfolio_tickers=portfolio_tickers,
+            context_data=context_data,
+            source_types=source_types,
+        )
+    else:
+        if not ticker_upper:
+            return PreparedChat(
+                system_prompt=CHAT_SYSTEM_PROMPT,
+                user_message="",
+                chunks=[],
+                chunks_retrieved=0,
+                ticker="",
+                instant_answer=(
+                    "Please select a company to ask about, or open a company screen first."
+                ),
+            )
+
+        chunks, match_count = await fetch_supporting_chunks(
+            question=question,
+            ticker=ticker_upper,
+            context_type=context_type,
+            context_data=context_data,
+            filing_type=filing_type,
+            filing_id=filing_id,
+            source_types=source_types,
+        )
 
     company_context = ""
-    try:
-        from backend.services.company_enrichment import (
-            enrich_company_completely,
-            get_complete_company_context,
-        )
-
-        company_context = await get_complete_company_context(ticker_upper)
-        if not company_context:
-            asyncio.create_task(enrich_company_completely(ticker_upper))
-            company_context = (
-                f"NOTE: Structured FMP financial data for {ticker_upper} is being "
-                f"fetched in the background. Use your financial knowledge for now; "
-                f"cite figures as approximate if not from filings below.\n"
+    if not is_portfolio:
+        try:
+            from backend.services.company_enrichment import (
+                enrich_company_completely,
+                get_complete_company_context,
             )
-    except Exception:
-        logger.warning(
-            "Company enrichment context unavailable for %s",
-            ticker_upper,
-            exc_info=True,
-        )
+
+            company_context = await get_complete_company_context(ticker_upper)
+            if not company_context:
+                asyncio.create_task(enrich_company_completely(ticker_upper))
+                company_context = (
+                    f"NOTE: Structured FMP financial data for {ticker_upper} is being "
+                    f"fetched in the background. Use your financial knowledge for now; "
+                    f"cite figures as approximate if not from filings below.\n"
+                )
+        except Exception:
+            logger.warning(
+                "Company enrichment context unavailable for %s",
+                ticker_upper,
+                exc_info=True,
+            )
 
     user_message = build_current_user_message(
         question=question,
-        ticker=ticker_upper,
-        context_type=context_type,
+        ticker=ticker_upper if not is_portfolio else None,
+        context_type=context_type if is_portfolio else context_type,
         context_data=context_data,
         chunks=chunks,
         company_context=company_context,
+        portfolio_context=portfolio_context,
     )
 
     return PreparedChat(
@@ -252,9 +318,10 @@ async def finalize_chat_answer(
     match_count: int,
     ticker: str,
     question: str,
+    db: Optional[Any] = None,
 ) -> dict[str, Any]:
     cited_ids = parse_cited_ids_from_answer(answer)
-    receipts = await build_receipts(cited_ids, chunks, answer)
+    receipts = await build_receipts(cited_ids, chunks, answer, db=db)
     return {
         "answer": answer,
         "receipts": receipts,
@@ -290,8 +357,8 @@ async def run_contextual_rag_query(
     filing_type: Optional[str] = None,
     filing_id: Optional[str] = None,
     source_types: Optional[Sequence[str]] = None,
+    db: Optional[Any] = None,
 ) -> dict[str, Any]:
-    _ = user_id
     prepared = await prepare_chat(
         question=question,
         ticker=ticker,
@@ -301,6 +368,8 @@ async def run_contextual_rag_query(
         filing_type=filing_type,
         filing_id=filing_id,
         source_types=source_types,
+        user_id=user_id,
+        db=db,
     )
     if prepared.instant_answer:
         return {
@@ -324,4 +393,5 @@ async def run_contextual_rag_query(
         prepared.chunks_retrieved,
         prepared.ticker,
         question,
+        db=db,
     )

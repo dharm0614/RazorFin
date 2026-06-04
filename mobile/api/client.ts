@@ -26,6 +26,7 @@ import type {
   VerificationStatusResponse,
   UserProfile,
   DecisionSupportResponse,
+  FilingContent,
   ArchiveSummary,
   NoteRecord,
   WatchlistItem,
@@ -195,9 +196,19 @@ export const alerts = {
   },
 };
 
+export const filings = {
+  async getContent(filingId: string, highlight?: string): Promise<FilingContent> {
+    const { data } = await api.get<FilingContent>(`/filings/${filingId}/content`, {
+      params: highlight ? { highlight } : undefined,
+      timeout: 30000,
+    });
+    return data;
+  },
+};
+
 export type ChatQueryPayload = {
   question: string;
-  ticker: string;
+  ticker?: string;
   contextType?: string | null;
   contextData?: Record<string, unknown> | null;
   conversationHistory?: { role: string; content: string }[];

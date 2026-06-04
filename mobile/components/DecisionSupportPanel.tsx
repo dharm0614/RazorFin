@@ -188,7 +188,7 @@ export function DecisionSupportPanel({
               setExpanded(expanded === 'going_well' ? null : 'going_well')
             }
           >
-            {analysis.going_well.map((item, idx) => (
+            {goingWell.map((item, idx) => (
               <PressableScale
                 key={`${item.source_filing_id}-${idx}`}
                 style={styles.signalRow}
@@ -210,7 +210,7 @@ export function DecisionSupportPanel({
               setExpanded(expanded === 'watch_for' ? null : 'watch_for')
             }
           >
-            {analysis.watch_for.map((item, idx) => (
+            {watchFor.map((item, idx) => (
               <PressableScale
                 key={`${item.source_filing_id}-${idx}`}
                 style={styles.signalRow}
@@ -233,7 +233,7 @@ export function DecisionSupportPanel({
             <Text style={styles.insiderSummary}>
               {analysis.insider_activity.summary}
             </Text>
-            {analysis.insider_activity.transactions.map((tx, idx) => (
+            {(analysis.insider_activity.transactions ?? []).map((tx, idx) => (
               <View key={idx} style={styles.txRow}>
                 <Text style={styles.txName}>
                   {tx.name} · {tx.role}

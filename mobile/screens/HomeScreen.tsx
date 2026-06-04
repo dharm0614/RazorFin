@@ -240,8 +240,12 @@ export function HomeScreen({ navigation }: Props) {
   };
 
   const openChat = () => {
-    const ticker = displayHoldings[0]?.ticker ?? 'AAPL';
-    navigation.navigate('Chat', { ticker, autoFocus: true });
+    navigation.navigate('Chat', {
+      ticker: 'PORTFOLIO',
+      autoFocus: true,
+      contextType: 'portfolio',
+      filingLabel: 'Portfolio',
+    });
   };
 
   const showPlaidBanner =

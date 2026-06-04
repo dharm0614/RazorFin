@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -10,58 +10,107 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { companies } from '../api/client';
-import type { FilingDetail, Receipt } from '../api/types';
+import { filings } from '../api/client';
+import type { FilingContent, FilingContentChunk } from '../api/types';
 import { MyNotesSection } from '../components/MyNotesSection';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
-import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
-import type { HomeStackParamList } from '../navigation/types';
+import type {
+  AlertsStackParamList,
+  ChatStackParamList,
+  HomeStackParamList,
+  SearchStackParamList,
+} from '../navigation/types';
 import { formatFilingSubtext } from '../utils/filingActivity';
 import { hapticMedium } from '../utils/haptics';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'FilingDetail'>;
+type Props =
+  | NativeStackScreenProps<HomeStackParamList, 'FilingDetail'>
+  | NativeStackScreenProps<AlertsStackParamList, 'FilingDetail'>
+  | NativeStackScreenProps<SearchStackParamList, 'FilingDetail'>
+  | NativeStackScreenProps<ChatStackParamList, 'FilingDetail'>;
 
-function highlightRange(text: string, receipt: Receipt): { start: number; end: number } {
-  const sentence = receipt.sentence_text?.trim();
-  if (sentence) {
-    const idx = text.indexOf(sentence);
-    if (idx >= 0) {
-      return { start: idx, end: idx + sentence.length };
-    }
-  }
-  const start = Math.max(0, Math.min(receipt.sentence_char_start, text.length));
-  const end = Math.max(start, Math.min(receipt.sentence_char_end, text.length));
-  return { start, end };
+function normalizeSection(value: string): string {
+  return value.toLowerCase().replace(/_/g, ' ').trim();
+}
+
+function sectionMatches(chunk: FilingContentChunk, highlight?: string | null): boolean {
+  if (!highlight?.trim()) return false;
+  const needle = normalizeSection(highlight);
+  const section = normalizeSection(chunk.section || '');
+  if (needle && section.includes(needle.slice(0, 30))) return true;
+  if (needle && normalizeSection(chunk.text).includes(needle.slice(0, 40))) return true;
+  return false;
 }
 
 export function FilingDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
-  const { ticker, filingId, highlight: highlightText } = route.params;
-  const [filing, setFiling] = useState<FilingDetail | null>(null);
+  const { filingId, highlight: highlightText } = route.params;
+  const routeTicker = route.params.ticker;
+
+  const [filing, setFiling] = useState<FilingContent | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const sectionOffsets = useRef<Record<number, number>>({});
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
-        setFiling(await companies.filingDetail(ticker, filingId, highlightText));
+        setLoading(true);
+        setError(null);
+        const content = await filings.getContent(filingId, highlightText);
+        if (!cancelled) setFiling(content);
       } catch {
-        setFiling(null);
+        if (!cancelled) {
+          setFiling(null);
+          setError(
+            'This filing document could not be loaded. The source data may not be available for this specific citation.'
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, [ticker, filingId, highlightText]);
+    return () => {
+      cancelled = true;
+    };
+  }, [filingId, highlightText]);
 
-  const filingText = filing?.filing_text ?? '';
-  const activeReceipt = filing?.receipts[0];
-  const highlightRange_ = useMemo(() => {
-    if (!activeReceipt || !filingText) return { start: 0, end: 0 };
-    return highlightRange(filingText, activeReceipt);
-  }, [activeReceipt, filingText]);
+  const highlightSection = filing?.highlight_section ?? highlightText ?? null;
+
+  const highlightedIndex = useMemo(() => {
+    if (!filing?.chunks?.length) return -1;
+    if (highlightSection) {
+      const idx = filing.chunks.findIndex((c) =>
+        sectionMatches(c, highlightSection)
+      );
+      if (idx >= 0) return idx;
+    }
+    if (highlightText) {
+      const idx = filing.chunks.findIndex((c) => sectionMatches(c, highlightText));
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  }, [filing, highlightSection, highlightText]);
+
+  useEffect(() => {
+    if (highlightedIndex < 0 || loading) return;
+    const y = sectionOffsets.current[highlightedIndex];
+    if (y == null) return;
+    const t = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: true });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [highlightedIndex, loading, filing]);
+
+  const displayTicker = filing?.ticker ?? routeTicker ?? '';
+  const subtext = formatFilingSubtext(filing?.filing_type ?? null, filing?.filed_at ?? null);
+  const headerTitle = filing?.company_name ?? displayTicker;
 
   if (loading) {
     return (
@@ -71,21 +120,33 @@ export function FilingDetailScreen({ route, navigation }: Props) {
     );
   }
 
-  if (!filing) {
+  if (error || !filing) {
     return (
-      <View style={styles.centered}>
-        <Text style={typography.body}>Filing not found</Text>
+      <View style={styles.flex}>
+        <View style={[styles.navBar, { paddingTop: insets.top + spacing.sm }]}>
+          <PressableScale onPress={() => navigation.goBack()} style={styles.navBtn}>
+            <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+          </PressableScale>
+          <Text style={styles.navTitle}>Source document</Text>
+          <View style={styles.navBtn} />
+        </View>
+        <View style={styles.errorWrap}>
+          <Ionicons name="document-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorTitle}>Filing content unavailable</Text>
+          <Text style={styles.errorBody}>
+            {error ??
+              'This filing document could not be loaded. The source data may not be available for this specific citation.'}
+          </Text>
+        </View>
       </View>
     );
   }
 
-  const subtext = formatFilingSubtext(filing.filing_type, filing.filed_at);
-  const hasMaterialHighlight =
-    highlightRange_.end > highlightRange_.start && Boolean(activeReceipt);
-  const summaryTag = hasMaterialHighlight ? 'Material change highlighted' : 'Routine filing';
-  const summaryBody = hasMaterialHighlight
-    ? 'Forensic comparison flagged language that may be material. Review the highlighted excerpt below.'
-    : 'Forensic comparison found no material language changes versus the previous filing. Review the source excerpt below.';
+  const chunks = filing.chunks?.length
+    ? filing.chunks
+    : filing.filing_text
+      ? [{ text: filing.filing_text, section: 'Document', index: 0 }]
+      : [];
 
   return (
     <View style={styles.flex}>
@@ -93,83 +154,91 @@ export function FilingDetailScreen({ route, navigation }: Props) {
         <PressableScale onPress={() => navigation.goBack()} style={styles.navBtn}>
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
         </PressableScale>
-        <Text style={styles.navTitle}>{filing.ticker}</Text>
+        <Text style={styles.navTitle} numberOfLines={1}>
+          {headerTitle}
+        </Text>
         <View style={styles.navBtn} />
       </View>
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={{ paddingBottom: spacing['4xl'] }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.summaryCard}>
-          <View
-            style={[
-              styles.typeTag,
-              {
-                backgroundColor: hasMaterialHighlight
-                  ? colors.highlight
-                  : colors.receiptCurrentBg,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.typeTagText,
-                {
-                  color: hasMaterialHighlight ? colors.accentAmber : colors.accentGreen,
-                },
-              ]}
-            >
-              {summaryTag}
-            </Text>
-          </View>
+          <Text style={styles.companyName}>{filing.company_name ?? displayTicker}</Text>
+          <Text style={styles.tickerLine}>
+            {displayTicker}
+            {filing.filing_type ? ` · ${filing.filing_type}` : ''}
+          </Text>
           {subtext ? <Text style={styles.subtext}>{subtext}</Text> : null}
-          <Text style={styles.summaryText}>{summaryBody}</Text>
+          {highlightSection ? (
+            <View style={styles.highlightTag}>
+              <Text style={styles.highlightTagText}>
+                Cited section: {highlightSection.replace(/_/g, ' ')}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
-        <Text style={styles.sectionLabel}>Source Document</Text>
+        <Text style={styles.sectionLabel}>Source document</Text>
 
-        <View style={styles.receiptCurrent}>
-          <Text style={styles.receiptLabelCurr}>FILING EXCERPT</Text>
-          {filingText ? (
-            <HighlightedText
-              text={filingText}
-              highlightStart={highlightRange_.start}
-              highlightEnd={highlightRange_.end}
-              style={styles.receiptBody}
-              dimSurrounding={false}
-            />
-          ) : (
-            <Text style={styles.receiptBody}>—</Text>
-          )}
-        </View>
+        {chunks.length === 0 ? (
+          <View style={styles.emptyChunk}>
+            <Text style={styles.emptyChunkText}>No document text is available for this filing.</Text>
+          </View>
+        ) : (
+          chunks.map((chunk, index) => {
+            const isHighlighted = index === highlightedIndex;
+            const sectionLabel = (chunk.section || 'General').replace(/_/g, ' ');
+            return (
+              <View
+                key={`${chunk.index}-${index}`}
+                onLayout={(e) => {
+                  sectionOffsets.current[index] = e.nativeEvent.layout.y;
+                }}
+                style={[
+                  styles.chunkCard,
+                  isHighlighted && styles.chunkCardHighlighted,
+                ]}
+              >
+                <Text style={styles.chunkSection}>{sectionLabel}</Text>
+                <Text style={styles.chunkBody}>{chunk.text}</Text>
+              </View>
+            );
+          })
+        )}
 
-        <View style={styles.btnRow}>
-          <PressableScale
-            style={styles.primaryBtn}
-            onPress={() => {
-              void hapticMedium();
-              if (
-                !requireTrial(() =>
-                  navigation.navigate('Chat', {
-                    ticker,
-                    filingId,
-                    filingLabel: `${filing.ticker} ${filing.filing_type ?? 'Filing'} ${subtext ?? ''}`.trim(),
-                    initialQuestion: `Summarize the key points in this filing`,
-                  })
-                )
-              ) {
-                return;
-              }
-            }}
-            enableHaptic={false}
-          >
-            <Text style={styles.primaryBtnText}>Ask AI About This</Text>
-          </PressableScale>
-        </View>
+        {displayTicker ? (
+          <View style={styles.btnRow}>
+            <PressableScale
+              style={styles.primaryBtn}
+              onPress={() => {
+                void hapticMedium();
+                if (
+                  !requireTrial(() =>
+                    navigation.navigate('Chat', {
+                      ticker: displayTicker,
+                      filingId,
+                      filingLabel: `${displayTicker} ${filing.filing_type ?? 'Filing'} ${subtext ?? ''}`.trim(),
+                      initialQuestion: 'Summarize the key points in this filing',
+                    })
+                  )
+                ) {
+                  return;
+                }
+              }}
+              enableHaptic={false}
+            >
+              <Text style={styles.primaryBtnText}>Ask AI about this</Text>
+            </PressableScale>
+          </View>
+        ) : null}
 
-        <MyNotesSection ticker={ticker} filingId={filingId} />
+        {displayTicker ? (
+          <MyNotesSection ticker={displayTicker} filingId={filingId} />
+        ) : null}
 
         <InvestmentDisclaimer style={styles.disclaimer} />
       </ScrollView>
@@ -211,26 +280,34 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     ...shadows.card,
   },
-  typeTag: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.full,
-    marginBottom: spacing.sm,
+  companyName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginBottom: 4,
   },
-  typeTagText: {
-    ...typography.micro,
-    fontWeight: '600',
+  tickerLine: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
   },
   subtext: {
     ...typography.caption,
     color: colors.textSecondary,
     marginBottom: spacing.sm,
   },
-  summaryText: {
-    ...typography.body,
-    lineHeight: 22,
-    color: colors.textSecondary,
+  highlightTag: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.receiptCurrentBg,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  highlightTagText: {
+    ...typography.micro,
+    fontWeight: '600',
+    color: colors.success,
   },
   sectionLabel: {
     ...typography.micro,
@@ -243,28 +320,44 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     marginBottom: spacing.md,
   },
-  receiptCurrent: {
+  chunkCard: {
     marginHorizontal: spacing.base,
-    marginBottom: spacing.xl,
-    padding: 14,
+    marginBottom: spacing.md,
+    padding: spacing.base,
     borderRadius: radius.md,
-    backgroundColor: colors.receiptCurrentBg,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.success,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
   },
-  receiptLabelCurr: {
+  chunkCardHighlighted: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accentGreen,
+    backgroundColor: colors.receiptCurrentBg,
+  },
+  chunkSection: {
     ...typography.micro,
     fontWeight: '600',
-    color: colors.success,
+    color: colors.textTertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
     marginBottom: spacing.sm,
   },
-  receiptBody: {
+  chunkBody: {
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 22,
     color: colors.textPrimary,
+  },
+  emptyChunk: {
+    marginHorizontal: spacing.base,
+    padding: spacing.base,
+  },
+  emptyChunkText: {
+    ...typography.body,
+    color: colors.textSecondary,
   },
   btnRow: {
     marginHorizontal: spacing.base,
+    marginTop: spacing.md,
   },
   primaryBtn: {
     width: '100%',
@@ -281,5 +374,25 @@ const styles = StyleSheet.create({
   disclaimer: {
     marginHorizontal: spacing.base,
     marginTop: spacing.lg,
+  },
+  errorWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  errorTitle: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  errorBody: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
   },
 });

@@ -200,7 +200,11 @@ export function ChatScreenLayout({
           <TextInput
             ref={inputRef}
             style={[styles.input, isFocused && styles.inputFocused]}
-            placeholder="Ask about this company..."
+            placeholder={
+              contextType === 'portfolio'
+                ? 'Ask about your portfolio...'
+                : 'Ask about this company...'
+            }
             placeholderTextColor={DARK_PLACEHOLDER}
             value={inputText}
             onChangeText={onChangeInput}

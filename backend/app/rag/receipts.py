@@ -6,7 +6,10 @@ import re
 from typing import Any, Optional
 from uuid import UUID
 
-from backend.app.models import Chunk
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.models import Chunk, Filing
 
 _CITE_PATTERN = re.compile(
     r"\[CITE:([0-9a-fA-F\-]{36})\]|CITE:([0-9a-fA-F\-]{36})",
@@ -19,9 +22,9 @@ def _split_sentences(text: str) -> list[str]:
     return [s.strip() for s in parts if s.strip()]
 
 
-def _citation_context(answer: str, chunk_id: UUID, window: int = 280) -> str:
+def _citation_context(answer: str, cite_id: UUID, window: int = 280) -> str:
     """Text surrounding a citation in Claude's answer (for sentence matching)."""
-    cid = str(chunk_id)
+    cid = str(cite_id)
     for match in _CITE_PATTERN.finditer(answer):
         cited = match.group(1) or match.group(2)
         if cited and cited.lower() == cid.lower():
@@ -74,52 +77,92 @@ def _best_sentence_fuzzy(chunk: Chunk, context: str) -> Optional[str]:
     return max(sentences, key=lambda s: _word_overlap(s, context))
 
 
+async def _resolve_chunk(
+    cite_id: UUID,
+    chunk_by_id: dict[UUID, Chunk],
+    db: Optional[AsyncSession],
+) -> Optional[Chunk]:
+    chunk = chunk_by_id.get(cite_id)
+    if chunk is not None:
+        return chunk
+    if db is None:
+        return None
+
+    chunk = await db.scalar(select(Chunk).where(Chunk.id == cite_id))
+    if chunk is not None:
+        return chunk
+
+    filing = await db.scalar(select(Filing).where(Filing.id == cite_id))
+    if filing is not None:
+        result = await db.execute(
+            select(Chunk)
+            .where(Chunk.filing_id == filing.id)
+            .order_by(Chunk.chunk_index)
+            .limit(1)
+        )
+        return result.scalars().first()
+
+    result = await db.execute(
+        select(Chunk)
+        .where(Chunk.filing_id == cite_id)
+        .order_by(Chunk.chunk_index)
+        .limit(1)
+    )
+    return result.scalars().first()
+
+
+def _receipt_dict(chunk: Chunk, answer: str, cite_id: UUID) -> dict[str, Any]:
+    context = _citation_context(answer, cite_id)
+    sentence = _best_sentence_exact(chunk, context)
+    if sentence is None:
+        sentence = _best_sentence_fuzzy(chunk, context)
+    if sentence is None and chunk.raw_text:
+        parts = _split_sentences(chunk.raw_text)
+        sentence = parts[0] if parts else chunk.raw_text[:200]
+
+    offsets = _sentence_offsets_in_chunk(chunk, sentence or "")
+    if offsets:
+        sentence_char_start, sentence_char_end = offsets
+    else:
+        sentence_char_start = chunk.char_start or 0
+        sentence_char_end = chunk.char_end or sentence_char_start
+
+    filing_id = str(chunk.filing_id) if chunk.filing_id else str(chunk.id)
+    return {
+        "chunk_id": str(chunk.id),
+        "filing_id": filing_id,
+        "ticker": (chunk.ticker or "").upper(),
+        "section_name": chunk.section_name or "General",
+        "page_number": chunk.page_number or 1,
+        "chunk_raw_text": chunk.raw_text or "",
+        "sentence_text": sentence or "",
+        "sentence_char_start": sentence_char_start,
+        "sentence_char_end": sentence_char_end,
+        "char_start": chunk.char_start,
+        "char_end": chunk.char_end,
+    }
+
+
 async def build_receipts(
     cited_chunk_ids: list[UUID],
     chunks: list[Chunk],
     answer: str,
+    db: Optional[AsyncSession] = None,
 ) -> list[dict[str, Any]]:
     """
-    Build receipt objects for each cited chunk with sentence-level highlight offsets.
+    Build receipt objects for each cited chunk or filing id with sentence-level highlights.
     """
     chunk_by_id = {chunk.id: chunk for chunk in chunks}
     receipts: list[dict[str, Any]] = []
     seen: set[UUID] = set()
 
-    for chunk_id in cited_chunk_ids:
-        if chunk_id in seen:
+    for cite_id in cited_chunk_ids:
+        if cite_id in seen:
             continue
-        seen.add(chunk_id)
-        chunk = chunk_by_id.get(chunk_id)
+        seen.add(cite_id)
+        chunk = await _resolve_chunk(cite_id, chunk_by_id, db)
         if chunk is None:
             continue
-
-        context = _citation_context(answer, chunk_id)
-        sentence = _best_sentence_exact(chunk, context)
-        if sentence is None:
-            sentence = _best_sentence_fuzzy(chunk, context)
-        if sentence is None and chunk.raw_text:
-            sentence = _split_sentences(chunk.raw_text)[0] if _split_sentences(chunk.raw_text) else chunk.raw_text[:200]
-
-        offsets = _sentence_offsets_in_chunk(chunk, sentence or "")
-        if offsets:
-            sentence_char_start, sentence_char_end = offsets
-        else:
-            sentence_char_start = chunk.char_start or 0
-            sentence_char_end = chunk.char_end or sentence_char_start
-
-        receipts.append(
-            {
-                "chunk_id": str(chunk.id),
-                "section_name": chunk.section_name or "General",
-                "page_number": chunk.page_number or 1,
-                "chunk_raw_text": chunk.raw_text or "",
-                "sentence_text": sentence or "",
-                "sentence_char_start": sentence_char_start,
-                "sentence_char_end": sentence_char_end,
-                "char_start": chunk.char_start,
-                "char_end": chunk.char_end,
-            }
-        )
+        receipts.append(_receipt_dict(chunk, answer, cite_id))
 
     return receipts

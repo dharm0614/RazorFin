@@ -199,7 +199,7 @@ async def get_alert(
             select(Chunk).where(Chunk.id.in_(chunk_ids))
         )
         chunks = list(chunks_result.scalars().all())
-        built = await build_receipts(chunk_ids, chunks, alert.summary or "")
+        built = await build_receipts(chunk_ids, chunks, alert.summary or "", db=db)
         receipts = [ReceiptItem(**r) for r in built]
 
     diff_ops = word_level_diff(alert.old_text or "", alert.new_text or "")

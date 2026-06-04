@@ -62,10 +62,14 @@ def build_current_user_message(
     context_data: Optional[dict[str, Any]],
     chunks: list[Chunk],
     company_context: Optional[str] = None,
+    portfolio_context: Optional[str] = None,
 ) -> str:
     """Inject screen context and filing excerpts as supplementary — never as a gate."""
     parts: list[str] = []
     ticker_upper = (ticker or (context_data or {}).get("ticker") or "").upper()
+
+    if portfolio_context and portfolio_context.strip():
+        parts.append(portfolio_context.strip())
 
     if context_type == "pre_earnings_brief" and context_data:
         parts.append(
@@ -95,7 +99,11 @@ def build_current_user_message(
             f"{_CITE_HINT}\n"
         )
     else:
-        topic = ticker_upper or "this topic"
+        topic = (
+            "the subscriber's portfolio"
+            if context_type == "portfolio"
+            else (ticker_upper or "this topic")
+        )
         parts.append(
             f"NOTE: No specific filing excerpts were retrieved for this query. "
             f"Answer from your comprehensive financial knowledge about {topic}. "

@@ -29,6 +29,12 @@ const QUESTIONS: Record<string, string[]> = {
     'Any material changes in the last 30 days?',
     'What should I be watching this week?',
   ],
+  portfolio: [
+    'What should I watch across my holdings this week?',
+    'Which of my companies have the biggest risks right now?',
+    'Summarize recent filing changes in my portfolio',
+    'Compare my holdings on earnings outlook',
+  ],
 };
 
 type Props = {

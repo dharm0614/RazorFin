@@ -79,7 +79,11 @@ def _source_type_label(source_types: Optional[list[str]]) -> str:
 
 
 def _resolve_ticker(body: ChatQueryRequest) -> str:
+    if body.context_type == "portfolio":
+        return "PORTFOLIO"
     ticker_raw = (body.ticker or "").strip().upper()
+    if ticker_raw == "PORTFOLIO":
+        return "PORTFOLIO"
     if not ticker_raw and body.context_data:
         ticker_raw = str(body.context_data.get("ticker") or "").strip().upper()
     if not ticker_raw:
@@ -141,6 +145,7 @@ async def chat_query(
             filing_type=body.filing_type,
             filing_id=body.filing_id,
             source_types=body.source_types,
+            db=db,
         )
     except Exception as exc:
         logger.error(
@@ -215,6 +220,8 @@ async def chat_stream(
             filing_type=body.filing_type,
             filing_id=body.filing_id,
             source_types=body.source_types,
+            user_id=user.id,
+            db=db,
         )
     except Exception as exc:
         logger.error(
@@ -242,6 +249,7 @@ async def chat_stream(
                 prepared.chunks_retrieved,
                 prepared.ticker,
                 body.question,
+                db=db,
             )
             done_payload = {
                 "type": "done",

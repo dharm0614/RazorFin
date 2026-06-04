@@ -22,7 +22,7 @@ export type HomeStackParamList = {
   Home: undefined;
   CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
-  FilingDetail: { ticker: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
   EarningsBrief: { ticker: string };
   TranscriptDetail: { ticker: string; transcriptId: string };
@@ -32,7 +32,7 @@ export type AlertsStackParamList = {
   AlertsMain: { materialOnly?: boolean } | undefined;
   AlertDetail: { alertId: string; ticker?: string };
   CompanyProfile: CompanyProfileParams;
-  FilingDetail: { ticker: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
 };
 
@@ -40,13 +40,14 @@ export type SearchStackParamList = {
   SearchMain: undefined;
   CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
-  FilingDetail: { ticker: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
 };
 
 export type ChatStackParamList = {
   ChatHub: undefined;
   Chat: ChatScreenParams;
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
 };
 
 export type MainTabParamList = {

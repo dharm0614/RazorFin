@@ -115,12 +115,32 @@ export interface AlertListResponse {
 
 export interface Receipt {
   chunk_id: string;
+  filing_id?: string;
+  ticker?: string;
   section_name: string;
   page_number: number;
   chunk_raw_text: string;
   sentence_text: string;
   sentence_char_start: number;
   sentence_char_end: number;
+}
+
+export interface FilingContentChunk {
+  text: string;
+  section: string;
+  index: number;
+}
+
+export interface FilingContent {
+  filing_id: string;
+  ticker: string;
+  company_name: string | null;
+  filing_type: string | null;
+  filed_at: string | null;
+  period_of_report?: string | null;
+  filing_text: string;
+  chunks: FilingContentChunk[];
+  highlight_section?: string | null;
 }
 
 export interface AlertDetail {

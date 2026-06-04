@@ -360,7 +360,7 @@ async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, A
         if risk_rows:
             filing_text = risk_text
             built = await build_receipts(
-                [c.id for c in risk_rows[:3]], risk_rows, filing_text
+                [c.id for c in risk_rows[:3]], risk_rows, filing_text, db=db
             )
             risk_receipts = built
 
@@ -852,7 +852,6 @@ async def filing_detail(
     db: AsyncSession = Depends(get_db),
 ) -> FilingDetailResponse:
     _ = user
-    ticker = ticker.upper()
     try:
         filing_uuid = UUID(filing_id)
     except ValueError as exc:
@@ -861,43 +860,45 @@ async def filing_detail(
             detail="Invalid filing id",
         ) from exc
 
-    filing = await db.scalar(
-        select(Filing).where(
-            Filing.id == filing_uuid,
-            Filing.ticker == ticker,
-            Filing.processing_status == "complete",
-        )
-    )
+    from backend.app.filing_content import filing_content_payload, load_filing_chunks
+
+    filing, db_chunks, _fallback = await load_filing_chunks(db, filing_uuid)
     if filing is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Filing not found",
         )
 
-    chunks_result = await db.execute(
-        select(Chunk)
-        .where(Chunk.filing_id == filing.id)
-        .order_by(Chunk.chunk_index)
-    )
-    chunks = list(chunks_result.scalars().all())
-    if not chunks:
+    try:
+        payload = await filing_content_payload(db, filing_uuid, highlight=highlight)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Filing not found",
+        ) from exc
+
+    filing_text = payload["filing_text"]
+    if not filing_text and not payload["chunks"]:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No filing content available",
         )
 
-    filing_text = "\n\n".join(
-        (c.raw_text or "").strip() for c in chunks if (c.raw_text or "").strip()
-    )
-    chunk_ids = [c.id for c in chunks[:8]]
-    if highlight:
-        needle = highlight.strip().lower()
-        for c in chunks:
-            if needle and needle[:40] in (c.raw_text or "").lower():
-                chunk_ids = [c.id]
-                break
-    built = await build_receipts(chunk_ids, chunks, filing_text)
-    receipts = [ReceiptItem(**r) for r in built]
+    receipts: list[ReceiptItem] = []
+    if db_chunks:
+        chunk_ids = [c.id for c in db_chunks[:8]]
+        if highlight:
+            needle = highlight.strip().lower()
+            for c in db_chunks:
+                section = (c.section_name or "").lower().replace("_", " ")
+                if needle and (
+                    needle[:30] in section
+                    or needle[:40] in (c.raw_text or "").lower()
+                ):
+                    chunk_ids = [c.id]
+                    break
+        built = await build_receipts(chunk_ids, db_chunks, filing_text, db=db)
+        receipts = [ReceiptItem(**r) for r in built]
 
     return FilingDetailResponse(
         filing_id=str(filing.id),
