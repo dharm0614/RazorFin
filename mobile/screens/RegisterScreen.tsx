@@ -21,6 +21,10 @@ import { isEmailAlreadyRegisteredError } from '../utils/apiErrors';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
 
+/** Auth screens use a light surface — never use theme textPrimary (white) here. */
+const AUTH_TEXT = LIGHT_TEXT_INPUT.color;
+const AUTH_SURFACE = '#FFFFFF';
+
 const INLINE_ERROR = {
   color: '#ef4444',
   fontSize: 13,
@@ -210,6 +214,7 @@ export function RegisterScreen({ navigation }: Props) {
             confirmPassword.length > 0 && !passwordsMatch && styles.inputError,
           ]}
           placeholder="Confirm password"
+          placeholderTextColor={LIGHT_PLACEHOLDER}
           secureTextEntry={!showPassword}
           value={confirmPassword}
           onChangeText={(text) => {
@@ -241,7 +246,12 @@ export function RegisterScreen({ navigation }: Props) {
         ) : null}
 
         <Text style={styles.fieldLabel}>Date of birth</Text>
-        <TouchableOpacity style={styles.input} onPress={() => setShowDatePicker(true)}>
+        <TouchableOpacity
+          style={styles.dateField}
+          onPress={() => setShowDatePicker(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Select date of birth"
+        >
           <Text style={styles.dateText}>{formatDateDisplay(dateOfBirth)}</Text>
         </TouchableOpacity>
         {showDatePicker ? (
@@ -250,6 +260,9 @@ export function RegisterScreen({ navigation }: Props) {
             mode="date"
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
             maximumDate={new Date()}
+            themeVariant="light"
+            textColor={AUTH_TEXT}
+            style={styles.datePicker}
             onChange={(event, selected) => {
               if (Platform.OS === 'android') {
                 setShowDatePicker(false);
@@ -293,11 +306,11 @@ export function RegisterScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.white },
+  flex: { flex: 1, backgroundColor: AUTH_SURFACE },
   container: { padding: 24, paddingTop: 56, paddingBottom: 40 },
   back: { color: COLORS.primary, fontSize: 16, fontWeight: '600', marginBottom: 16 },
-  heading: { fontSize: 26, fontWeight: '700', color: COLORS.text, marginBottom: 20 },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: COLORS.gray600, marginBottom: 6 },
+  heading: { fontSize: 26, fontWeight: '700', color: AUTH_TEXT, marginBottom: 20 },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: '#4B5563', marginBottom: 6 },
   input: {
     borderWidth: 1,
     borderColor: COLORS.gray200,
@@ -305,6 +318,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     fontSize: 16,
+    marginBottom: 14,
+    ...LIGHT_TEXT_INPUT,
+  },
+  dateField: {
+    borderWidth: 1,
+    borderColor: COLORS.gray200,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     marginBottom: 14,
     justifyContent: 'center',
     ...LIGHT_TEXT_INPUT,
@@ -322,7 +344,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 10,
   },
-  dateText: { fontSize: 16, color: COLORS.text },
+  dateText: { fontSize: 16, color: AUTH_TEXT, fontWeight: '500' },
+  datePicker: {
+    backgroundColor: AUTH_SURFACE,
+    marginBottom: 8,
+  },
   doneDate: { color: COLORS.primary, textAlign: 'right', marginBottom: 12, fontWeight: '600' },
   btn: {
     backgroundColor: COLORS.primary,

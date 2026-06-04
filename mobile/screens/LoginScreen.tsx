@@ -20,6 +20,9 @@ import type { AuthStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
+const AUTH_TEXT = LIGHT_TEXT_INPUT.color;
+const AUTH_SURFACE = '#FFFFFF';
+
 const INLINE_ERROR = {
   color: '#ef4444',
   fontSize: 13,
