@@ -24,9 +24,18 @@ from backend.app.auth import (
 )
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
-from backend.app.email_service import send_verification_email, send_welcome_email
+from backend.app.email_service import (
+    send_verification_email,
+    send_welcome_email,
+    verification_error_page,
+    verification_success_page,
+)
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
-from backend.app.reviewer import is_apple_reviewer_user
+from backend.app.reviewer import (
+    APP_DEEP_LINK_EMAIL_VERIFIED,
+    is_apple_reviewer_user,
+    is_bypass_verification_email,
+)
 from config import settings
 
 stripe.api_key = settings.stripe_secret_key
