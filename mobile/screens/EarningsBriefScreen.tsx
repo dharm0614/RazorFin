@@ -34,6 +34,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+const HEADER_SIDE_WIDTH = 100;
+
 function sectionBorderColor(title: string): string {
   const t = title.toLowerCase();
   if (t.includes('guidance') || t.includes('management')) return colors.accentBlue;
