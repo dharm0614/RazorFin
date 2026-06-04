@@ -95,7 +95,7 @@ export function SplashScreen({ authReady, onFinish }: Props) {
           { top: screenH * 0.38 - 52, opacity: logoOpacity },
         ]}
       >
-        <BrandLogo size={104} showTile />
+        <BrandLogo size={104} showTile={false} />
       </Animated.View>
       <Animated.View
         style={[

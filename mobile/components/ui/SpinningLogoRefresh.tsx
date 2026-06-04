@@ -8,7 +8,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { colors, spacing } from '../../constants/theme';
+import { BRAND_MARK } from '../../constants/brand';
+import { spacing } from '../../constants/theme';
 
 export function SpinningLogoRefresh({ visible }: { visible: boolean }) {
   const rotation = useSharedValue(0);
@@ -34,7 +35,7 @@ export function SpinningLogoRefresh({ visible }: { visible: boolean }) {
   return (
     <View style={styles.wrap}>
       <Animated.View style={spinStyle}>
-        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} />
+        <Image source={BRAND_MARK} style={styles.logo} resizeMode="contain" />
       </Animated.View>
     </View>
   );

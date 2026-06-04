@@ -38,7 +38,7 @@ export function LandingScreen({ navigation }: Props) {
         ]}
       >
         <View style={styles.topSection}>
-          <BrandLogo size={108} showTile />
+          <BrandLogo size={108} showTile={false} />
           <Text style={styles.title}>RazorFin</Text>
           <Text style={styles.tagline}>{TAGLINE}</Text>
           <Text style={styles.coverageLine}>Monitors over 10,000 public companies.</Text>

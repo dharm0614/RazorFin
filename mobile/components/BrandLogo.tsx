@@ -1,10 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, View, ViewStyle } from 'react-native';
 
-import { brand } from '../constants/brand';
-
-/** Transparent PNG — do not use logo.png (has a white matte). */
-const BRAND_MARK = require('../assets/splash-icon.png');
+import { BRAND_MARK, brand } from '../constants/brand';
 
 type Props = {
   size?: number;
@@ -21,7 +18,7 @@ export function BrandLogo({ size = 96, showTile = true, style }: Props) {
   const mark = (
     <Image
       source={BRAND_MARK}
-      style={{ width: markSize, height: markSize }}
+      style={[styles.mark, { width: markSize, height: markSize }]}
       resizeMode="contain"
     />
   );
@@ -51,6 +48,7 @@ const styles = StyleSheet.create({
   plain: {
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   tile: {
     backgroundColor: brand.markTileBg,
@@ -59,5 +57,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  mark: {
+    backgroundColor: 'transparent',
   },
 });
