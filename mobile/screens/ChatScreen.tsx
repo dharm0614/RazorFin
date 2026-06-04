@@ -143,12 +143,14 @@ export function ChatScreen({ route, navigation }: Props) {
             filingId: filingId ?? null,
           },
           {
-            onText: (text) => {
+            onText: (chunk) => {
+              const piece = chunk ?? '';
+              if (!piece) return;
               setAwaitingFirstToken(false);
-              assistantAnswer += text;
+              assistantAnswer += piece;
               setMessages((prev) =>
                 prev.map((m) =>
-                  m.id === assistantId ? { ...m, content: m.content + text } : m
+                  m.id === assistantId ? { ...m, content: (m.content ?? '') + piece } : m
                 )
               );
             },

@@ -152,31 +152,35 @@ export function ChatScreenLayout({
             </View>
           )}
 
-          {messages.map((message, index) => (
-            <View
-              key={message.id}
-              style={[
-                styles.messageRow,
-                message.role === 'user' ? styles.messageRowUser : styles.messageRowAi,
-                index === messages.length - 1 && styles.messageRowLast,
-              ]}
-            >
-              {message.role === 'assistant' && (
-                <View style={styles.assistantAvatar}>
-                  <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
-                </View>
-              )}
-              <View style={[styles.messageBubble, message.role === 'user' && styles.userBubble]}>
-                {message.role === 'assistant' ? (
-                  message.content.length > 0 ? (
-                    <ChatAssistantMessage text={message.content} onOpenFiling={onOpenFiling} />
-                  ) : null
-                ) : (
-                  <Text style={styles.userText}>{message.content}</Text>
+          {messages.map((message, index) => {
+            const content = message?.content ?? '';
+            if (!content.trim() && message.role === 'assistant') {
+              return null;
+            }
+            return (
+              <View
+                key={message.id}
+                style={[
+                  styles.messageRow,
+                  message.role === 'user' ? styles.messageRowUser : styles.messageRowAi,
+                  index === messages.length - 1 && styles.messageRowLast,
+                ]}
+              >
+                {message.role === 'assistant' && (
+                  <View style={styles.assistantAvatar}>
+                    <Ionicons name="hardware-chip-outline" size={16} color={colors.accentGreen} />
+                  </View>
                 )}
+                <View style={[styles.messageBubble, message.role === 'user' && styles.userBubble]}>
+                  {message.role === 'assistant' ? (
+                    <ChatAssistantMessage text={content} onOpenFiling={onOpenFiling} />
+                  ) : (
+                    <Text style={styles.userText}>{content}</Text>
+                  )}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
 
           {showTyping && (
             <View style={styles.typingRow}>

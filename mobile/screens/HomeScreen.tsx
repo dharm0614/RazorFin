@@ -321,7 +321,7 @@ export function HomeScreen({ navigation }: Props) {
     </View>
   );
 
-  if (loading) {
+  if (loading && displayHoldings.length > 0) {
     return (
       <View style={styles.container}>
         {headerBar}

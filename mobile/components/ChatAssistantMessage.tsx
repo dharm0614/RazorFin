@@ -62,16 +62,17 @@ const markdownStyles = StyleSheet.create({
 });
 
 type Props = {
-  text: string;
+  text?: string | null;
   onOpenFiling: (filingId: string, sectionName: string) => void;
 };
 
 function formatSectionLabel(section: string): string {
-  return section.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return (section ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
-  if (!text.trim()) {
+  const displayText = stripChatDisclaimer(text ?? '');
+  if (!displayText.trim()) {
     return null;
   }
 
@@ -92,18 +93,20 @@ export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
         );
       }
     }
-    const filingId = match[1];
-    const sectionName = match[2];
-    nodes.push(
-      <TouchableOpacity
-        key={`cite-${key++}`}
-        onPress={() => onOpenFiling(filingId, sectionName)}
-        style={styles.citeChip}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.citeChipText}>{formatSectionLabel(sectionName)}</Text>
-      </TouchableOpacity>
-    );
+    const filingId = match[1] ?? '';
+    const sectionName = match[2] ?? '';
+    if (filingId) {
+      nodes.push(
+        <TouchableOpacity
+          key={`cite-${key++}`}
+          onPress={() => onOpenFiling(filingId, sectionName)}
+          style={styles.citeChip}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.citeChipText}>{formatSectionLabel(sectionName)}</Text>
+        </TouchableOpacity>
+      );
+    }
     lastIndex = regex.lastIndex;
   }
 
@@ -116,6 +119,14 @@ export function ChatAssistantMessage({ text, onOpenFiling }: Props) {
         </Markdown>
       );
     }
+  }
+
+  if (nodes.length === 0) {
+    return (
+      <View style={styles.wrap}>
+        <Markdown style={markdownStyles}>{displayText}</Markdown>
+      </View>
+    );
   }
 
   return <View style={styles.wrap}>{nodes}</View>;
