@@ -92,11 +92,13 @@ export function SplashScreen({ authReady, onFinish }: Props) {
           { top: screenH * 0.4 - 60, opacity: logoOpacity },
         ]}
       >
-        <Image
-          source={require('../assets/logo.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
+        <View style={styles.logoBackdrop}>
+          <Image
+            source={require('../assets/logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </View>
       </Animated.View>
       <Animated.View
         style={[
@@ -127,14 +129,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
-    shadowColor: '#ffffff',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
   },
-  logo: {
+  logoBackdrop: {
     width: 120,
     height: 120,
+    borderRadius: 28,
+    backgroundColor: '#0A3D2A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  logo: {
+    width: 100,
+    height: 100,
   },
   textBlock: {
     position: 'absolute',

@@ -116,7 +116,11 @@ function HomeNavigator() {
       <HomeStack.Screen
         name="EarningsBrief"
         component={EarningsBriefScreen}
-        options={{ title: 'Earnings Brief', headerBackTitle: 'Home' }}
+        options={{
+          title: 'Earnings Brief',
+          headerBackTitle: 'Home',
+          headerTitleAlign: 'center',
+        }}
       />
       <HomeStack.Screen
         name="TranscriptDetail"
@@ -354,6 +358,7 @@ function AuthenticatedNavigator() {
           options={{
             headerShown: true,
             title: 'Earnings Brief',
+            headerTitleAlign: 'center',
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.accentGreen,
             headerTitleStyle: { fontWeight: '600', color: colors.textPrimary },

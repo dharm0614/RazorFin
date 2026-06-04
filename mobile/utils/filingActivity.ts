@@ -1,7 +1,7 @@
 export type FilingActivityStatus = 'loading' | 'no_changes' | 'changes' | 'unavailable';
 
 export const FILING_DOT_COLORS = {
-  no_changes: '#00D26A',
+  no_changes: '#00B85C',
   changes: '#FFB800',
   loading: '#8B8FA8',
   unavailable: '#8B8FA8',

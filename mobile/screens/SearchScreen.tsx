@@ -162,7 +162,7 @@ export function SearchScreen({ navigation }: Props) {
               <Ionicons
                 name={isInPortfolio ? 'checkmark' : 'add'}
                 size={18}
-                color={isInPortfolio ? '#00D26A' : '#000000'}
+                color={isInPortfolio ? colors.accentGreen : '#000000'}
               />
             )}
           </TouchableOpacity>

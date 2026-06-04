@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   Modal,
   RefreshControl,
   StyleSheet,
@@ -21,6 +20,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { portfolio, alerts as alertsApi, watchlist as watchlistApi } from '../api/client';
 import type { Holding, PortfolioPulse, WatchlistItem } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
+import { HeaderLogo } from '../components/HeaderLogo';
 import { PortfolioPulseCard } from '../components/PortfolioPulseCard';
 import { PlaidConnectBanner } from '../components/PlaidConnectBanner';
 import {
@@ -317,11 +317,7 @@ export function HomeScreen({ navigation }: Props) {
   const headerBar = (
     <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
       <View style={styles.headerRow}>
-        <Image
-          source={require('../assets/icon.png')}
-          style={styles.headerLogo}
-          resizeMode="contain"
-        />
+        <HeaderLogo size={28} />
         <Text style={styles.headerBrand}>RazorFin</Text>
         <View style={{ flex: 1 }} />
         <PressableScale
@@ -569,17 +565,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerLogo: {
-    width: 28,
-    height: 28,
-    marginRight: spacing.sm,
-    backgroundColor: 'transparent',
-  },
   modalKeyboard: { flex: 1 },
   headerBrand: {
     ...typography.title,
     color: colors.textPrimary,
     fontWeight: '700',
+    marginLeft: spacing.sm,
   },
   bellBtn: {
     width: 36,

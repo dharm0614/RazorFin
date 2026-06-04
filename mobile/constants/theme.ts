@@ -11,9 +11,9 @@ export const colors = {
   cardBackground: '#141420',
   cardGradientEnd: '#0D1F14',
 
-  primaryDark: '#00D26A',
-  primaryLight: '#00D26A',
-  accentGreen: '#00D26A',
+  primaryDark: '#00B85C',
+  primaryLight: '#00B85C',
+  accentGreen: '#00B85C',
   accentAmber: '#FFB800',
   accentBlue: '#4DA6FF',
 
@@ -25,7 +25,7 @@ export const colors = {
   textSecondary: '#8B8FA8',
   textTertiary: '#8B8FA8',
 
-  success: '#00D26A',
+  success: '#00B85C',
   warning: '#FFB800',
   danger: '#FF4444',
   gold: '#FFB800',
@@ -36,13 +36,13 @@ export const colors = {
   highlightBorder: '#FFB800',
   highlightGlow: 'rgba(255, 184, 0, 0.3)',
   receiptPreviousBg: 'rgba(255, 68, 68, 0.15)',
-  receiptCurrentBg: 'rgba(0, 210, 106, 0.15)',
+  receiptCurrentBg: 'rgba(0, 184, 92, 0.15)',
   diffDeleteBg: 'rgba(255, 68, 68, 0.15)',
-  diffInsertBg: 'rgba(0, 210, 106, 0.15)',
-  userBubble: '#0D2B1A',
+  diffInsertBg: 'rgba(0, 184, 92, 0.15)',
+  userBubble: '#0D2618',
   unreadTint: '#141420',
   citationBg: '#141420',
-  citationText: '#00D26A',
+  citationText: '#00B85C',
   citationBorder: '#1E1E2E',
   referralBg: '#141420',
   referralBorder: '#1E1E2E',
@@ -50,7 +50,7 @@ export const colors = {
   dotInactive: '#1E1E2E',
   sheetHandle: '#1E1E2E',
   overlay: 'rgba(0,0,0,0.72)',
-  glowGreen: 'rgba(0, 210, 106, 0.45)',
+  glowGreen: 'rgba(0, 184, 92, 0.45)',
   glowAmber: 'rgba(255, 184, 0, 0.5)',
 } as const;
 

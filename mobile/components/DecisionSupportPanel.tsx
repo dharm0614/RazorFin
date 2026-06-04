@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
 
 import { companies } from '../api/client';
 import type { DecisionSupportResponse } from '../api/types';
+import { formatApiError } from '../utils/apiErrors';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from './ui/PressableScale';
 
@@ -45,25 +46,25 @@ function CollapsibleSection({
 
 export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) {
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DecisionSupportResponse | null>(null);
   const [expanded, setExpanded] = useState<string | null>('going_well');
 
-  useEffect(() => {
-    if (!cachedAt || result) return;
-    const age = Date.now() - new Date(cachedAt).getTime();
-    if (age < 24 * 60 * 60 * 1000) {
-      void runAnalysis();
-    }
-  }, [cachedAt]);
-
   const runAnalysis = async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await companies.decisionSupport(ticker);
       setResult(data);
       setExpanded('going_well');
-    } catch {
+    } catch (err) {
       setResult(null);
+      setError(
+        formatApiError(
+          err,
+          'Analysis timed out or failed. Check your connection and try again.'
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -71,7 +72,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
 
   const analysis = result?.analysis;
   const generatedAt = result?.generated_at ?? cachedAt;
-  const showCachedLabel = result?.cached || (cachedAt && !loading);
+  const showCachedLabel = result?.cached || (cachedAt && !loading && !error);
 
   const sentimentColor = (sentiment: string) => {
     if (sentiment === 'bullish') return '#3B82F6';
@@ -82,7 +83,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
   return (
     <View style={styles.wrap}>
       {!analysis && !loading ? (
-        <PressableScale style={styles.analyzeBtn} onPress={runAnalysis}>
+        <PressableScale style={styles.analyzeBtn} onPress={() => void runAnalysis()}>
           <Text style={styles.analyzeBtnText}>Analyze This Company</Text>
         </PressableScale>
       ) : null}
@@ -93,6 +94,15 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
           <Text style={styles.loadingText}>
             Analyzing 8 quarters of filings, insider activity, and earnings history.
           </Text>
+        </View>
+      ) : null}
+
+      {error && !loading ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+          <PressableScale style={styles.retryBtn} onPress={() => void runAnalysis()}>
+            <Text style={styles.retryText}>Try Again</Text>
+          </PressableScale>
         </View>
       ) : null}
 
@@ -111,7 +121,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
 
           <CollapsibleSection
             title="Going well"
-            borderColor="#00D26A"
+            borderColor={colors.accentGreen}
             open={expanded === 'going_well'}
             onToggle={() =>
               setExpanded(expanded === 'going_well' ? null : 'going_well')
@@ -213,6 +223,32 @@ const styles = StyleSheet.create({
     ...typography.caption,
     textAlign: 'center',
     lineHeight: 18,
+    color: colors.textSecondary,
+  },
+  errorBox: {
+    backgroundColor: colors.cardBackground,
+    borderRadius: radius.lg,
+    padding: spacing.base,
+    marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  errorText: {
+    color: colors.danger,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: spacing.sm,
+    alignSelf: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  retryText: {
+    color: colors.accentGreen,
+    fontWeight: '600',
+    fontSize: 15,
   },
   results: { marginTop: spacing.sm },
   cachedLabel: {

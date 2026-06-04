@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -763,9 +764,15 @@ async def decision_support(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Company {ticker} not found")
 
     try:
-        analysis_raw, generated_at, cached = await generate_decision_support(
-            db, user.id, ticker
+        analysis_raw, generated_at, cached = await asyncio.wait_for(
+            generate_decision_support(db, user.id, ticker),
+            timeout=28.0,
         )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis timed out. Please try again.",
+        ) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

@@ -16,6 +16,7 @@ import { Bot, ChevronDown, ChevronLeft } from 'lucide-react-native';
 
 import { companies } from '../api/client';
 import type { EarningsBrief, EarningsBriefSection, Receipt } from '../api/types';
+import { formatApiError } from '../utils/apiErrors';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -103,6 +104,7 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
   const { requireTrial } = useTrial();
   const [brief, setBrief] = useState<EarningsBrief | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
 
   const openAskAi = useCallback(() => {
@@ -147,42 +149,54 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
+      headerTitleAlign: 'center',
       headerLeft: () => (
-        <PressableScale
-          onPress={goBack}
-          style={styles.backBtn}
-          enableHaptic={false}
-        >
-          <ChevronLeft size={22} color={colors.accentGreen} />
-          <Text style={styles.backLabel}>Back</Text>
-        </PressableScale>
+        <View style={styles.headerSide}>
+          <PressableScale
+            onPress={goBack}
+            style={styles.backBtn}
+            enableHaptic={false}
+          >
+            <ChevronLeft size={22} color={colors.accentGreen} />
+            <Text style={styles.backLabel}>Back</Text>
+          </PressableScale>
+        </View>
       ),
       headerRight: () => (
-        <PressableScale
-          onPress={() => {
-            if (!requireTrial(openAskAi)) return;
-          }}
-          style={styles.askAiHeaderBtn}
-          enableHaptic={false}
-        >
-          <Bot size={18} color={colors.accentGreen} />
-          <Text style={styles.askAiHeaderText}>Ask AI</Text>
-        </PressableScale>
+        <View style={[styles.headerSide, styles.headerSideRight]}>
+          <PressableScale
+            onPress={() => {
+              if (!requireTrial(openAskAi)) return;
+            }}
+            style={styles.askAiHeaderBtn}
+            enableHaptic={false}
+          >
+            <Bot size={18} color={colors.accentGreen} />
+            <Text style={styles.askAiHeaderText}>Ask AI</Text>
+          </PressableScale>
+        </View>
       ),
     });
   }, [navigation, goBack, openAskAi, requireTrial]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        setBrief(await companies.earningsBrief(ticker));
-      } catch {
-        setBrief(null);
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const loadBrief = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setBrief(await companies.earningsBrief(ticker));
+    } catch (err) {
+      setBrief(null);
+      setLoadError(
+        formatApiError(err, 'Could not load earnings brief. Please try again.')
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [ticker]);
+
+  useEffect(() => {
+    void loadBrief();
+  }, [loadBrief]);
 
   if (loading) {
     return (
@@ -195,7 +209,12 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
   if (!brief) {
     return (
       <View style={styles.centered}>
-        <Text style={typography.body}>Could not load earnings brief</Text>
+        <Text style={styles.errorText}>
+          {loadError ?? 'Could not load earnings brief'}
+        </Text>
+        <PressableScale style={styles.retryBtn} onPress={() => void loadBrief()}>
+          <Text style={styles.retryText}>Try Again</Text>
+        </PressableScale>
       </View>
     );
   }
@@ -274,10 +293,16 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  headerSide: {
+    width: HEADER_SIDE_WIDTH,
+    justifyContent: 'center',
+  },
+  headerSideRight: {
+    alignItems: 'flex-end',
+  },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: spacing.sm,
     marginLeft: Platform.OS === 'ios' ? -8 : 0,
   },
   backLabel: {
@@ -290,9 +315,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 12,
+    paddingHorizontal: 4,
     paddingVertical: 8,
-    marginRight: 8,
     minHeight: 36,
   },
   askAiHeaderText: {
@@ -328,6 +352,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.background,
+    paddingHorizontal: spacing.xl,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.base,
+  },
+  retryBtn: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  retryText: {
+    color: colors.accentGreen,
+    fontWeight: '600',
+    fontSize: 16,
   },
   companyName: {
     fontSize: 28,

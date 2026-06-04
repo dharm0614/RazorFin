@@ -153,13 +153,12 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       headerBackTitle: backLabel,
       headerBackButtonDisplayMode: 'minimal',
       headerRightContainerStyle: {
-        paddingRight: 0,
+        paddingRight: 8,
         paddingTop: 0,
         paddingBottom: 0,
         marginRight: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        overflow: 'visible',
       },
       headerRight: () => (
         <Pressable
@@ -701,8 +700,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E1E2E',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 16,
-    overflow: 'visible',
+    padding: 0,
+    margin: 0,
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
@@ -720,8 +719,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statusBannerOk: {
-    backgroundColor: 'rgba(0, 210, 106, 0.08)',
-    borderColor: 'rgba(0, 210, 106, 0.25)',
+    backgroundColor: 'rgba(0, 184, 92, 0.08)',
+    borderColor: 'rgba(0, 184, 92, 0.25)',
   },
   statusBannerWarn: {
     backgroundColor: 'rgba(255, 184, 0, 0.1)',
