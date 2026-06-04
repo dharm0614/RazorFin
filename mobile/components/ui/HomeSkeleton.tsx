@@ -4,18 +4,11 @@ import { StyleSheet, View } from 'react-native';
 import { colors, radius, shadows, spacing } from '../../constants/theme';
 import { Shimmer } from './Shimmer';
 
+/** Portfolio card placeholders only — header and greeting render separately on HomeScreen. */
 export function HomeSkeleton() {
   return (
     <View style={styles.wrap}>
-      <View style={styles.header}>
-        <Shimmer width={28} height={28} borderRadius={radius.sm} />
-        <Shimmer width={100} height={18} style={{ marginLeft: spacing.sm }} />
-        <View style={{ flex: 1 }} />
-        <Shimmer width={36} height={36} borderRadius={radius.full} />
-      </View>
-      <Shimmer width="70%" height={28} style={{ marginTop: spacing.xl }} />
-      <Shimmer width="50%" height={14} style={{ marginTop: spacing.xs }} />
-      {[0, 1, 2, 3].map((i) => (
+      {[0, 1, 2].map((i) => (
         <View key={i} style={styles.card}>
           <View style={styles.cardLeft}>
             <Shimmer width={56} height={20} />
@@ -34,16 +27,7 @@ export function HomeSkeleton() {
 
 const styles = StyleSheet.create({
   wrap: {
-    flex: 1,
-    backgroundColor: colors.backgroundSubtle,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.base,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.background,
-    paddingBottom: spacing.base,
+    paddingTop: spacing.md,
   },
   card: {
     flexDirection: 'row',

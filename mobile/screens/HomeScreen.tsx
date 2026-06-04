@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,8 +25,6 @@ import {
   PORTFOLIO_CHAT_BAR_HEIGHT,
   PortfolioChatBar,
 } from '../components/PortfolioChatBar';
-import { PortfolioChartIllustration } from '../components/icons/PortfolioChartIllustration';
-import { EmptyState } from '../components/ui/EmptyState';
 import { SpinningLogoRefresh } from '../components/ui/SpinningLogoRefresh';
 import { HomeSkeleton } from '../components/ui/HomeSkeleton';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -233,14 +232,22 @@ export function HomeScreen({ navigation }: Props) {
   };
 
   const showPlaidBanner = !isPlaidConnected && displayHoldings.length > 0;
-  const showEmpty = displayHoldings.length === 0;
+  const showEmpty = !loading && displayHoldings.length === 0;
+  const showPulse =
+    displayHoldings.length > 0 && pulse != null && pulse.total_companies > 0;
+
+  const greetingBlock = (
+    <>
+      <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
+      <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
+    </>
+  );
 
   const scrollListHeader = (
     <>
       <SpinningLogoRefresh visible={refreshing} />
-      <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
-      <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
-      {pulse ? (
+      {greetingBlock}
+      {showPulse ? (
         <PortfolioPulseCard
           pulse={pulse}
           onPressChanges={() =>
@@ -258,69 +265,83 @@ export function HomeScreen({ navigation }: Props) {
     </>
   );
 
+  const goToSearch = () => {
+    navigation.getParent()?.navigate('Search');
+  };
+
+  const emptyPortfolioState = (
+    <View style={styles.emptyState}>
+      <View style={styles.emptyIconWrap}>
+        <Ionicons name="briefcase-outline" size={32} color={colors.accentGreen} />
+      </View>
+      <Text style={styles.emptyTitle}>Add your first company</Text>
+      <Text style={styles.emptySubtitle}>
+        Search for any stock you own or want to monitor. RazorFin will watch every SEC filing
+        and alert you when something material changes.
+      </Text>
+      <PressableScale style={styles.emptyPrimaryBtn} onPress={goToSearch}>
+        <Ionicons name="search" size={20} color={colors.background} />
+        <Text style={styles.emptyPrimaryText}>Search Companies</Text>
+      </PressableScale>
+      <PressableScale style={styles.emptySecondaryBtn} onPress={onConnectPlaid}>
+        <Text style={styles.emptySecondaryText}>Or connect your brokerage via Plaid</Text>
+      </PressableScale>
+    </View>
+  );
+
+  const headerBar = (
+    <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
+      <View style={styles.headerRow}>
+        <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
+        <Text style={styles.headerBrand}>RazorFin</Text>
+        <View style={{ flex: 1 }} />
+        <PressableScale
+          style={styles.bellBtn}
+          onPress={() => navigationRef.navigate('EarningsCalendar')}
+          scaleTo={0.95}
+        >
+          <Calendar size={20} color={colors.textPrimary} />
+        </PressableScale>
+        <PressableScale
+          style={[styles.bellBtn, { marginLeft: spacing.sm }]}
+          onPress={() => navigation.getParent()?.navigate('Alerts')}
+          scaleTo={0.95}
+        >
+          <Bell size={20} color={colors.textPrimary} />
+          {hasUnreadAlerts ? <View style={styles.bellDot} /> : null}
+        </PressableScale>
+        <PressableScale
+          style={[styles.bellBtn, { marginLeft: spacing.sm }]}
+          onPress={() => navigationRef.navigate('Settings')}
+          scaleTo={0.95}
+        >
+          <Settings size={20} color={colors.textPrimary} />
+        </PressableScale>
+      </View>
+    </View>
+  );
+
   if (loading) {
     return (
       <View style={styles.container}>
-        <HomeSkeleton />
+        {headerBar}
+        <View style={styles.scrollContent}>
+          {greetingBlock}
+          <HomeSkeleton />
+        </View>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.base }]}>
-        <View style={styles.headerRow}>
-          <View style={styles.logoGlow}>
-            <Image source={require('../assets/logo.png')} style={styles.headerLogo} />
-          </View>
-          <Text style={styles.headerBrand}>RazorFin</Text>
-          <View style={{ flex: 1 }} />
-          <PressableScale
-            style={styles.bellBtn}
-            onPress={() => navigationRef.navigate('EarningsCalendar')}
-            scaleTo={0.95}
-          >
-            <Calendar size={20} color={colors.textPrimary} />
-          </PressableScale>
-          <PressableScale
-            style={[styles.bellBtn, { marginLeft: spacing.sm }]}
-            onPress={() => navigation.getParent()?.navigate('Alerts')}
-            scaleTo={0.95}
-          >
-            <Bell size={20} color={colors.textPrimary} />
-            {hasUnreadAlerts ? <View style={styles.bellDot} /> : null}
-          </PressableScale>
-          <PressableScale
-            style={[styles.bellBtn, { marginLeft: spacing.sm }]}
-            onPress={() => navigationRef.navigate('Settings')}
-            scaleTo={0.95}
-          >
-            <Settings size={20} color={colors.textPrimary} />
-          </PressableScale>
-        </View>
-      </View>
+      {headerBar}
 
       {showEmpty ? (
         <View style={styles.scrollArea}>
           <View style={styles.scrollContent}>
-            {scrollListHeader}
-            <EmptyState
-              illustration={<PortfolioChartIllustration />}
-              title="Start monitoring your portfolio"
-              subtitle="Connect your brokerage or search for companies to begin tracking filings and alerts."
-              primaryLabel="Connect Brokerage"
-              onPrimaryPress={onConnectPlaid}
-              secondaryLabel="Add Manually"
-              onSecondaryPress={() => {
-                if (
-                  !requireTrial(() => {
-                    setModalVisible(true);
-                  })
-                ) {
-                  return;
-                }
-              }}
-            />
+            {greetingBlock}
+            {emptyPortfolioState}
           </View>
         </View>
       ) : (
@@ -507,14 +528,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  logoGlow: {
-    shadowColor: colors.accentGreen,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 8,
-    marginRight: spacing.sm,
-  },
-  headerLogo: { width: 28, height: 28 },
+  headerLogo: { width: 28, height: 28, marginRight: spacing.sm },
   headerBrand: {
     ...typography.title,
     color: colors.textPrimary,
@@ -620,5 +634,58 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.textSecondary,
     marginTop: spacing.md,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingHorizontal: spacing['2xl'],
+    paddingTop: spacing['3xl'],
+    paddingBottom: spacing['2xl'],
+  },
+  emptyIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.receiptCurrentBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.lg,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    textAlign: 'center',
+    marginBottom: spacing.md,
+  },
+  emptySubtitle: {
+    fontSize: 15,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: spacing['2xl'],
+  },
+  emptyPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.accentGreen,
+    borderRadius: 14,
+    paddingVertical: spacing.base,
+    paddingHorizontal: spacing['2xl'],
+  },
+  emptyPrimaryText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.background,
+  },
+  emptySecondaryBtn: {
+    marginTop: spacing.base,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+  },
+  emptySecondaryText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.accentGreen,
   },
 });
