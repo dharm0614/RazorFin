@@ -64,6 +64,7 @@ export function ChatScreen({ route, navigation }: Props) {
   const [isFocused, setIsFocused] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false);
+  const sendQueueRef = useRef<string[]>([]);
 
   const isModal = presentationModal === true || route.name === 'ContextChat';
   const contextLabel = contextLabelFor(ticker, contextType ?? 'general', filingLabel);
@@ -148,9 +149,10 @@ export function ChatScreen({ route, navigation }: Props) {
               if (!piece) return;
               setAwaitingFirstToken(false);
               assistantAnswer += piece;
+              const streamed = stripChatDisclaimer(assistantAnswer);
               setMessages((prev) =>
                 prev.map((m) =>
-                  m.id === assistantId ? { ...m, content: (m.content ?? '') + piece } : m
+                  m.id === assistantId ? { ...m, content: streamed } : m
                 )
               );
             },
@@ -204,9 +206,9 @@ export function ChatScreen({ route, navigation }: Props) {
 
   const trySend = useCallback(() => {
     const q = inputText.trim();
-    if (!q || isLoading) return;
+    if (!q) return;
     if (!requireTrial(() => void handleSend())) return;
-  }, [inputText, isLoading, requireTrial, handleSend]);
+  }, [inputText, requireTrial, handleSend]);
 
   const handleSuggestedQuestion = useCallback(
     (question: string) => {
@@ -215,7 +217,7 @@ export function ChatScreen({ route, navigation }: Props) {
     [requireTrial, handleSend]
   );
 
-  const canSend = inputText.trim().length > 0 && !isLoading;
+  const canSend = inputText.trim().length > 0;
   const showTyping = isLoading && awaitingFirstToken;
 
   return (

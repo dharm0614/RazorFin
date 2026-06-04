@@ -80,6 +80,12 @@ export function FilingDetailScreen({ route, navigation }: Props) {
   }
 
   const subtext = formatFilingSubtext(filing.filing_type, filing.filed_at);
+  const hasMaterialHighlight =
+    highlightRange_.end > highlightRange_.start && Boolean(activeReceipt);
+  const summaryTag = hasMaterialHighlight ? 'Material change highlighted' : 'Routine filing';
+  const summaryBody = hasMaterialHighlight
+    ? 'Forensic comparison flagged language that may be material. Review the highlighted excerpt below.'
+    : 'Forensic comparison found no material language changes versus the previous filing. Review the source excerpt below.';
 
   return (
     <View style={styles.flex}>
@@ -97,16 +103,29 @@ export function FilingDetailScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.summaryCard}>
-          <View style={[styles.typeTag, { backgroundColor: colors.receiptCurrentBg }]}>
-            <Text style={[styles.typeTagText, { color: colors.accentGreen }]}>
-              No new changes detected
+          <View
+            style={[
+              styles.typeTag,
+              {
+                backgroundColor: hasMaterialHighlight
+                  ? colors.highlight
+                  : colors.receiptCurrentBg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.typeTagText,
+                {
+                  color: hasMaterialHighlight ? colors.accentAmber : colors.accentGreen,
+                },
+              ]}
+            >
+              {summaryTag}
             </Text>
           </View>
           {subtext ? <Text style={styles.subtext}>{subtext}</Text> : null}
-          <Text style={styles.summaryText}>
-            Forensic comparison found no material language changes versus the previous
-            filing. Review the source excerpt below.
-          </Text>
+          <Text style={styles.summaryText}>{summaryBody}</Text>
         </View>
 
         <Text style={styles.sectionLabel}>Source Document</Text>

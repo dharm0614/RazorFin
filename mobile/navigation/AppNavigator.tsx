@@ -150,7 +150,15 @@ function AlertsNavigator() {
 function SearchNavigator() {
   return (
     <SearchStack.Navigator screenOptions={stackScreenOptions}>
-      <SearchStack.Screen name="SearchMain" component={SearchScreen} options={{ title: 'Search' }} />
+      <SearchStack.Screen
+        name="SearchMain"
+        component={SearchScreen}
+        options={{
+          title: 'Search',
+          headerStyle: { backgroundColor: colors.background },
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      />
       <SearchStack.Screen
         name="CompanyProfile"
         component={CompanyProfileScreen}

@@ -205,7 +205,7 @@ export function ChatScreenLayout({
             value={inputText}
             onChangeText={onChangeInput}
             multiline={false}
-            editable={!isLoading}
+            editable
             autoFocus={autoFocus}
             onFocus={onFocusInput}
             onBlur={onBlurInput}

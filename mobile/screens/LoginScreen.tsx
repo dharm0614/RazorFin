@@ -68,7 +68,11 @@ export function LoginScreen({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.back}
+          activeOpacity={0.8}
+        >
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
 
@@ -106,7 +110,10 @@ export function LoginScreen({ navigation }: Props) {
               setFormError(null);
             }}
           />
-          <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+          <TouchableOpacity
+            onPress={() => setShowPassword(!showPassword)}
+            activeOpacity={0.8}
+          >
             <Text style={styles.toggle}>{showPassword ? 'Hide' : 'Show'}</Text>
           </TouchableOpacity>
         </View>
@@ -116,7 +123,12 @@ export function LoginScreen({ navigation }: Props) {
 
         {formError ? <Text style={styles.inlineError}>{formError}</Text> : null}
 
-        <TouchableOpacity style={styles.btn} onPress={onLogin} disabled={loading}>
+        <TouchableOpacity
+          style={styles.btn}
+          onPress={onLogin}
+          disabled={loading}
+          activeOpacity={0.8}
+        >
           {loading ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
@@ -126,7 +138,10 @@ export function LoginScreen({ navigation }: Props) {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>Do not have an account? </Text>
-          <TouchableOpacity onPress={() => navigation.navigate('Register')}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Register')}
+            activeOpacity={0.8}
+          >
             <Text style={styles.footerLink}>Start free trial</Text>
           </TouchableOpacity>
         </View>

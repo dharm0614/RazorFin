@@ -33,7 +33,7 @@ function CollapsibleSection({
 }) {
   return (
     <View style={[styles.section, { borderLeftColor: borderColor }]}>
-      <TouchableOpacity onPress={onToggle}>
+      <TouchableOpacity onPress={onToggle} activeOpacity={0.75}>
         <Text style={styles.sectionTitle}>
           {title} {open ? '▼' : '▶'}
         </Text>

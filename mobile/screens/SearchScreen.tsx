@@ -15,16 +15,13 @@ import { useFocusEffect } from '@react-navigation/native';
 
 import { companies, portfolio } from '../api/client';
 import type { CompanySearchResult, Holding } from '../api/types';
-import { COLORS } from '../config';
-import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
+import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
+import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from '../components/ui/PressableScale';
 import { useTrial } from '../context/TrialContext';
 import type { SearchStackParamList } from '../navigation/types';
 import { portfolioEvents } from '../utils/portfolioEvents';
 
-const SEARCH_BORDER = '#E5E7EB';
-const SEARCH_BG = '#F9FAFB';
-const SEARCH_ICON = '#374151';
 const DEBOUNCE_MS = 300;
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
@@ -134,35 +131,46 @@ export function SearchScreen({ navigation }: Props) {
   };
 
   const renderItem = ({ item }: { item: CompanySearchResult }) => {
-    const inPortfolio = portfolioTickers.has(item.ticker.toUpperCase());
-    const isAdding = addingTicker === item.ticker.toUpperCase();
+    const ticker = item.ticker.toUpperCase();
+    const isInPortfolio = portfolioTickers.has(ticker);
+    const isAdding = addingTicker === ticker;
 
     return (
       <View style={styles.row}>
-        <View style={styles.rowText}>
+        <PressableScale
+          style={styles.rowMain}
+          onPress={() =>
+            navigation.navigate('CompanyProfile', {
+              ticker: item.ticker,
+              fromScreen: 'search',
+            })
+          }
+        >
           <Text style={styles.ticker}>{item.ticker}</Text>
           <Text style={styles.name} numberOfLines={2}>
             {item.company_name ?? '—'}
           </Text>
-        </View>
+        </PressableScale>
         <View style={styles.actions}>
-          {inPortfolio ? (
-            <View style={styles.checkWrap}>
-              <Ionicons name="checkmark-circle" size={28} color={COLORS.green} />
-            </View>
-          ) : (
-            <PressableScale
-              style={styles.addBtn}
-              onPress={() => addToPortfolio(item)}
-              disabled={isAdding}
-            >
-              {isAdding ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
-              ) : (
-                <Ionicons name="add" size={22} color={COLORS.white} />
-              )}
-            </PressableScale>
-          )}
+          <TouchableOpacity
+            onPress={() => !isInPortfolio && addToPortfolio(item)}
+            disabled={isInPortfolio || isAdding}
+            activeOpacity={0.75}
+            style={[
+              styles.portfolioBtn,
+              isInPortfolio ? styles.portfolioBtnIn : styles.portfolioBtnAdd,
+            ]}
+          >
+            {isAdding ? (
+              <ActivityIndicator size="small" color="#000000" />
+            ) : (
+              <Ionicons
+                name={isInPortfolio ? 'checkmark' : 'add'}
+                size={18}
+                color={isInPortfolio ? '#00D26A' : '#000000'}
+              />
+            )}
+          </TouchableOpacity>
           <PressableScale
             style={styles.viewBtn}
             onPress={() =>
@@ -172,7 +180,7 @@ export function SearchScreen({ navigation }: Props) {
               })
             }
           >
-            <Ionicons name="chevron-forward" size={20} color={COLORS.gray600} />
+            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
           </PressableScale>
         </View>
       </View>
@@ -185,11 +193,11 @@ export function SearchScreen({ navigation }: Props) {
   return (
     <View style={styles.container}>
       <View style={styles.searchWrap}>
-        <Ionicons name="search" size={20} color={SEARCH_ICON} style={styles.searchIcon} />
+        <Ionicons name="search" size={20} color={colors.textSecondary} style={styles.searchIcon} />
         <TextInput
           style={styles.search}
           placeholder="Search ticker or company"
-          placeholderTextColor={LIGHT_PLACEHOLDER}
+          placeholderTextColor={DARK_PLACEHOLDER}
           value={query}
           onChangeText={setQuery}
           autoCapitalize="characters"
@@ -199,9 +207,11 @@ export function SearchScreen({ navigation }: Props) {
       </View>
 
       {!trimmed ? (
-        <Text style={styles.hint}>Search all 10,000+ public companies by ticker or name.</Text>
+        <Text style={styles.hint}>
+          Search all 10,000+ public companies by ticker or name.
+        </Text>
       ) : searching ? (
-        <ActivityIndicator style={styles.loader} color={COLORS.primary} />
+        <ActivityIndicator style={styles.loader} color={colors.accentGreen} />
       ) : showEmpty ? (
         <Text style={styles.empty}>No companies match “{trimmed}”.</Text>
       ) : (
@@ -218,45 +228,48 @@ export function SearchScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.gray100, padding: 12 },
+  container: { flex: 1, backgroundColor: colors.background, padding: spacing.md },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: SEARCH_BG,
+    backgroundColor: colors.cardBackground,
     borderWidth: 1,
-    borderColor: SEARCH_BORDER,
-    borderRadius: 8,
-    marginBottom: 8,
-    paddingHorizontal: 12,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
   },
-  searchIcon: { marginRight: 8 },
+  searchIcon: { marginRight: spacing.sm },
   search: {
     flex: 1,
     paddingVertical: 12,
     fontSize: 16,
-    ...LIGHT_TEXT_INPUT,
+    ...DARK_TEXT_INPUT,
   },
   hint: {
     textAlign: 'center',
-    color: COLORS.gray600,
-    marginTop: 24,
-    paddingHorizontal: 20,
+    color: colors.textSecondary,
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.lg,
     lineHeight: 22,
+    ...typography.body,
   },
-  loader: { marginTop: 24 },
-  listContent: { paddingBottom: 24 },
+  loader: { marginTop: spacing.xl },
+  listContent: { paddingBottom: spacing.xl },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.white,
+    backgroundColor: colors.cardBackground,
     padding: 14,
-    borderRadius: 10,
-    marginBottom: 8,
+    borderRadius: radius.md,
+    marginBottom: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  rowText: { flex: 1, minWidth: 0, marginRight: 8 },
-  ticker: { fontSize: 17, fontWeight: '700', color: COLORS.text },
-  name: { color: COLORS.gray600, marginTop: 4, fontSize: 14 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowMain: { flex: 1, minWidth: 0, marginRight: spacing.sm },
+  ticker: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
+  name: { color: colors.textSecondary, marginTop: 4, fontSize: 14 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   portfolioBtn: {
     width: 32,
     height: 32,
@@ -264,15 +277,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  portfolioBtnAdd: { backgroundColor: '#00D26A' },
+  portfolioBtnAdd: { backgroundColor: colors.accentGreen },
   portfolioBtnIn: { backgroundColor: '#0D2B1A' },
   viewBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.gray200,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.inputBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { textAlign: 'center', color: COLORS.gray600, marginTop: 24, paddingHorizontal: 20 },
+  empty: {
+    textAlign: 'center',
+    color: colors.textSecondary,
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.lg,
+  },
 });

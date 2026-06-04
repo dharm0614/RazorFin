@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -39,6 +40,10 @@ import { displayFirstName, timeOfDayGreeting } from '../utils/format';
 import { navigationRef } from '../navigation/navigationRef';
 import { hapticMedium } from '../utils/haptics';
 import { portfolioEvents } from '../utils/portfolioEvents';
+import {
+  isPlaidBannerDismissed,
+  setPlaidBannerDismissed,
+} from '../utils/plaidBannerStorage';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Home'>;
 
@@ -56,6 +61,7 @@ export function HomeScreen({ navigation }: Props) {
   const [modalVisible, setModalVisible] = useState(false);
   const [newTicker, setNewTicker] = useState('');
   const [adding, setAdding] = useState(false);
+  const [plaidBannerDismissed, setPlaidBannerDismissedState] = useState(false);
 
   const displayHoldings = holdings;
   const tickers = useMemo(() => displayHoldings.map((h) => h.ticker), [displayHoldings]);
@@ -87,6 +93,12 @@ export function HomeScreen({ navigation }: Props) {
       load();
     }, [load])
   );
+
+  useEffect(() => {
+    const email = user?.email;
+    if (!email) return;
+    void isPlaidBannerDismissed(email).then(setPlaidBannerDismissedState);
+  }, [user?.email]);
 
   useEffect(() => {
     const unsubRemove = portfolioEvents.onRemoved(() => {
@@ -231,8 +243,10 @@ export function HomeScreen({ navigation }: Props) {
     navigation.navigate('Chat', { ticker, autoFocus: true });
   };
 
-  const showPlaidBanner = !isPlaidConnected && displayHoldings.length > 0;
-  const showEmpty = !loading && displayHoldings.length === 0;
+  const showPlaidBanner =
+    !isPlaidConnected && displayHoldings.length > 0 && !plaidBannerDismissed;
+  const showEmpty = displayHoldings.length === 0 && !loading;
+  const showInitialLoad = loading && displayHoldings.length === 0;
   const showPulse =
     displayHoldings.length > 0 && pulse != null && pulse.total_companies > 0;
 
@@ -260,7 +274,17 @@ export function HomeScreen({ navigation }: Props) {
         />
       ) : null}
       {showPlaidBanner ? (
-        <PlaidConnectBanner onPress={onConnectPlaid} loading={plaidLinking} />
+        <PlaidConnectBanner
+          onPress={onConnectPlaid}
+          loading={plaidLinking}
+          onDismiss={() => {
+            const email = user?.email;
+            if (email) {
+              void setPlaidBannerDismissed(email);
+            }
+            setPlaidBannerDismissedState(true);
+          }}
+        />
       ) : null}
     </>
   );
@@ -328,6 +352,18 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.scrollContent}>
           {greetingBlock}
           <HomeSkeleton />
+        </View>
+      </View>
+    );
+  }
+
+  if (showInitialLoad) {
+    return (
+      <View style={styles.container}>
+        {headerBar}
+        <View style={styles.scrollContent}>
+          {greetingBlock}
+          <ActivityIndicator style={styles.initialLoader} color={colors.accentGreen} />
         </View>
       </View>
     );
@@ -641,11 +677,14 @@ const styles = StyleSheet.create({
     paddingTop: spacing['3xl'],
     paddingBottom: spacing['2xl'],
   },
+  initialLoader: { marginTop: spacing['3xl'] },
   emptyIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.receiptCurrentBg,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.lg,
