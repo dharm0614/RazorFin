@@ -9,8 +9,11 @@ from typing import Any, Optional
 from backend.app.models import Chunk
 
 _CITE_HINT = (
-    "When citing specific filing language from the excerpts below, use "
-    "[[CITE:filing_id:section_slug]] exactly as shown in each passage header."
+    "When citing specific language from the excerpts below, you MUST use the exact "
+    "citation token shown in each passage header: [[CITE:id:section_slug]]. "
+    "Use the filing_id for SEC filings, transcript_id for earnings call / prepared remarks "
+    "excerpts, or chunk_id when that is what the header provides. "
+    "Place citations inline immediately after the claim they support."
 )
 
 

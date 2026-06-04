@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { companies, portfolio, watchlist as watchlistApi } from '../api/client';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
@@ -168,17 +168,19 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
         justifyContent: 'center',
       },
       headerRight: () => (
-        <Pressable
+        <PressableScale
           onPress={handleBookmarkToggle}
           style={styles.bookmarkBtn}
-          hitSlop={8}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          enableHaptic
         >
-          <Ionicons
-            name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-            size={20}
-            color={isBookmarked ? '#FFB800' : '#8B8FA8'}
+          <Bookmark
+            size={22}
+            color={isBookmarked ? colors.gold : colors.textSecondary}
+            fill={isBookmarked ? colors.gold : 'transparent'}
+            strokeWidth={2}
           />
-        </Pressable>
+        </PressableScale>
       ),
     });
   }, [navigation, isBookmarked, handleBookmarkToggle, fromScreen]);
@@ -707,14 +709,11 @@ function Card({
 
 const styles = StyleSheet.create({
   bookmarkBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#1E1E2E',
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 0,
-    margin: 0,
+    backgroundColor: 'transparent',
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: {

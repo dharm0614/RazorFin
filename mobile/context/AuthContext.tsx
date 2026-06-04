@@ -16,7 +16,12 @@ import {
 } from '../api/client';
 import type { MeResponse, RegisterPayload, UserProfile } from '../api/types';
 import { syncPushTokensWithBackend } from '../services/notifications';
-import { clearOnboardingCompleted } from '../utils/onboardingStorage';
+import { emitOnboardingCompleted } from '../utils/onboardingGate';
+import {
+  clearOnboardingCompleted,
+  setOnboardingCompleted,
+} from '../utils/onboardingStorage';
+import { isAppleReviewerEmail } from '../utils/reviewer';
 
 interface AuthContextValue {
   token: string | null;

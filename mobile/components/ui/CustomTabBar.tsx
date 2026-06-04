@@ -10,6 +10,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, spacing, typography } from '../../constants/theme';
+import { navigateHomeTab } from '../../navigation/homeTabPress';
 import { PressableScale } from './PressableScale';
 import { PulsingBadge } from './PulsingBadge';
 
@@ -69,7 +70,7 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
 
         const onPress = () => {
           if (route.name === 'Home') {
-            navigation.navigate('Home', { screen: 'Home' });
+            navigateHomeTab(navigation, state, isFocused);
             return;
           }
           const event = navigation.emit({

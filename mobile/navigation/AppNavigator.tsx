@@ -36,6 +36,7 @@ import { ReferralScreen } from '../screens/ReferralScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { SplashScreen } from '../screens/SplashScreen';
 import { OnboardingNavigator } from './OnboardingNavigator';
+import { homeStackIndex } from './homeTabPress';
 import { navigationRef } from './navigationRef';
 import type {
   AlertsStackParamList,
@@ -241,8 +242,16 @@ function MainTabsNavigator() {
         component={HomeNavigator}
         options={{ title: 'Home', tabBarLabel: 'Home' }}
         listeners={({ navigation: tabNav }) => ({
-          tabPress: () => {
-            tabNav.navigate('Home', { screen: 'Home' });
+          tabPress: (e) => {
+            const tabState = tabNav.getState();
+            const focused = tabState.routes[tabState.index];
+            if (focused.name !== 'Home') {
+              return;
+            }
+            if (homeStackIndex(tabState) > 0) {
+              e.preventDefault();
+              tabNav.navigate('Home', { screen: 'Home' });
+            }
           },
         })}
       />

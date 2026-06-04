@@ -27,6 +27,7 @@ import type {
   UserProfile,
   DecisionSupportResponse,
   FilingContent,
+  TranscriptContent,
   ArchiveSummary,
   NoteRecord,
   WatchlistItem,
@@ -206,6 +207,44 @@ export const filings = {
   },
 };
 
+export const transcripts = {
+  async getContent(transcriptId: string, highlight?: string): Promise<TranscriptContent> {
+    const { data } = await api.get<TranscriptContent>(
+      `/filings/transcripts/${transcriptId}/content`,
+      {
+        params: highlight ? { highlight } : undefined,
+        timeout: 30000,
+      }
+    );
+    return data;
+  },
+};
+
+export type CitationContent =
+  | (FilingContent & { source_type: 'filing' })
+  | (TranscriptContent & { source_type: 'transcript' });
+
+export const citations = {
+  /** Resolve chunk/filing/transcript UUID from [[CITE:...]] and load document text. */
+  async getContent(citeId: string, section?: string): Promise<CitationContent> {
+    const highlight = section?.replace(/_/g, ' ');
+    const { data } = await api.get<FilingContent | TranscriptContent>(
+      `/filings/citations/${citeId}/content`,
+      {
+        params: {
+          ...(section ? { section } : {}),
+          ...(highlight ? { highlight } : {}),
+        },
+        timeout: 30000,
+      }
+    );
+    if ('transcript_id' in data && data.transcript_id) {
+      return { ...data, source_type: 'transcript' };
+    }
+    return { ...(data as FilingContent), source_type: 'filing' };
+  },
+};
+
 export type ChatQueryPayload = {
   question: string;
   ticker?: string;
@@ -214,6 +253,7 @@ export type ChatQueryPayload = {
   conversationHistory?: { role: string; content: string }[];
   filingType?: string | null;
   filingId?: string | null;
+  sessionId?: string | null;
 };
 
 export type ChatStreamDone = {
@@ -223,9 +263,43 @@ export type ChatStreamDone = {
   chunks_cited: number;
   credits_remaining: number | null;
   unlimited: boolean;
+  session_id?: string | null;
+};
+
+export type ChatSessionSummary = {
+  id: string;
+  title: string;
+  ticker: string;
+  context_type: string | null;
+  updated_at: string;
+  preview: string | null;
+};
+
+export type ChatSessionDetail = {
+  id: string;
+  title: string;
+  ticker: string;
+  context_type: string | null;
+  messages: Array<{
+    id: string;
+    role: string;
+    content: string;
+    receipts?: ChatQueryResponse['receipts'];
+    created_at: string;
+  }>;
 };
 
 export const chat = {
+  async listSessions(): Promise<ChatSessionSummary[]> {
+    const { data } = await api.get<ChatSessionSummary[]>('/chat/sessions');
+    return data;
+  },
+
+  async getSession(sessionId: string): Promise<ChatSessionDetail> {
+    const { data } = await api.get<ChatSessionDetail>(`/chat/sessions/${sessionId}`);
+    return data;
+  },
+
   async query(payload: ChatQueryPayload): Promise<ChatQueryResponse> {
     const { data } = await api.post<ChatQueryResponse>(
       '/chat/query',
@@ -237,6 +311,7 @@ export const chat = {
         conversation_history: payload.conversationHistory ?? null,
         filing_type: payload.filingType ?? null,
         filing_id: payload.filingId ?? null,
+        session_id: payload.sessionId ?? null,
       },
       { timeout: 90000 }
     );
@@ -281,7 +356,15 @@ export const chat = {
       }
     } catch (streamingError) {
       if (receivedText) {
-        throw streamingError;
+        handlers.onDone({
+          type: 'done',
+          receipts: [],
+          chunks_retrieved: 0,
+          chunks_cited: 0,
+          credits_remaining: null,
+          unlimited: false,
+        });
+        return;
       }
       if (__DEV__) {
         console.log('Streaming failed, falling back to regular chat:', streamingError);
@@ -328,6 +411,7 @@ export const chat = {
         let lastProcessedIndex = 0;
         let doneReceived = false;
         let streamErrored = false;
+        let receivedText = false;
 
         const processSseChunk = (chunk: string) => {
           buffer += chunk;
@@ -349,11 +433,14 @@ export const chat = {
                 chunks_cited?: number;
                 credits_remaining?: number | null;
                 unlimited?: boolean;
+                session_id?: string | null;
               };
 
               if (data.type === 'error') {
-                streamErrored = true;
-                handlers.onError(data.detail ?? 'Stream error');
+                if (!receivedText) {
+                  streamErrored = true;
+                  handlers.onError(data.detail ?? 'Stream error');
+                }
                 continue;
               }
 
@@ -366,11 +453,13 @@ export const chat = {
                   chunks_cited: data.chunks_cited ?? 0,
                   credits_remaining: data.credits_remaining ?? null,
                   unlimited: data.unlimited ?? false,
+                  session_id: data.session_id ?? null,
                 });
                 continue;
               }
 
               if (data.text) {
+                receivedText = true;
                 handlers.onText(data.text);
               }
             } catch {
@@ -390,11 +479,23 @@ export const chat = {
           if (trailing) processSseChunk(trailing);
 
           if (xhr.status >= 200 && xhr.status < 300) {
-            if (streamErrored) {
+            if (streamErrored && !receivedText) {
               reject(new Error('Stream returned error event'));
               return;
             }
             if (!doneReceived) {
+              if (receivedText) {
+                handlers.onDone({
+                  type: 'done',
+                  receipts: [],
+                  chunks_retrieved: 0,
+                  chunks_cited: 0,
+                  credits_remaining: null,
+                  unlimited: false,
+                });
+                resolve();
+                return;
+              }
               reject(new Error('Stream ended without done event'));
               return;
             }
@@ -430,6 +531,7 @@ export const chat = {
             conversation_history: payload.conversationHistory ?? null,
             filing_type: payload.filingType ?? null,
             filing_id: payload.filingId ?? null,
+            session_id: payload.sessionId ?? null,
           })
         );
       }).catch(reject);

@@ -20,7 +20,7 @@ from backend.app.database import get_db
 from backend.app.api.alert_routes import ReceiptItem
 from backend.app.filing_activity import latest_filing_activity, recent_filing_activity_rows
 from backend.app.filing_diff import word_level_diff
-from backend.app.rag.receipts import build_receipts
+from backend.app.rag.receipts import build_receipts, build_receipts_from_chunks
 from backend.app.since_added import since_added_alerts
 from backend.app.decision_support import generate_decision_support, get_cached_analysis
 from backend.app.models import (
@@ -320,6 +320,45 @@ def _brief_cache_key(ticker: str) -> str:
     return f"earnings_brief:{ticker.upper()}"
 
 
+async def _transcript_brief_receipts(
+    db: AsyncSession, transcript: Optional[Transcript], limit: int = 4
+) -> list[dict[str, Any]]:
+    """Receipts for prepared remarks / guidance sections on the pre-earnings brief."""
+    if transcript is None:
+        return []
+
+    result = await db.execute(
+        select(Chunk)
+        .where(Chunk.transcript_id == transcript.id)
+        .order_by(Chunk.chunk_index)
+        .limit(limit)
+    )
+    rows = list(result.scalars().all())
+    if rows:
+        return await build_receipts_from_chunks([c.id for c in rows], rows, db)
+
+    prepared = (transcript.prepared_remarks or "").strip()
+    if not prepared:
+        return []
+
+    excerpt = prepared[:4000]
+    return [
+        {
+            "chunk_id": str(transcript.id),
+            "filing_id": None,
+            "transcript_id": str(transcript.id),
+            "ticker": (transcript.ticker or "").upper(),
+            "source_type": "transcript",
+            "section_name": "Prepared Remarks",
+            "page_number": 1,
+            "chunk_raw_text": excerpt,
+            "sentence_text": excerpt[:280],
+            "sentence_char_start": 0,
+            "sentence_char_end": min(280, len(excerpt)),
+        }
+    ]
+
+
 async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, Any]:
     company = await db.scalar(select(Company).where(Company.ticker == ticker))
     earnings_date = (company.next_earnings_date or company.expected_earnings_date) if company else None
@@ -331,6 +370,8 @@ async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, A
         .limit(4)
     )
     transcripts = list(transcripts_result.scalars().all())
+    latest_transcript = transcripts[0] if transcripts else None
+    guidance_receipts = await _transcript_brief_receipts(db, latest_transcript)
 
     latest_10q = await db.scalar(
         select(Filing)
@@ -452,7 +493,13 @@ async def _generate_earnings_brief(ticker: str, db: AsyncSession) -> dict[str, A
     sections = []
     for title, header, fallback in section_defs:
         content = _section(header, fallback)
-        receipts = risk_receipts if "risk" in title.lower() else []
+        title_lower = title.lower()
+        if "risk" in title_lower:
+            receipts = risk_receipts
+        elif "guided" in title_lower or "happened" in title_lower or "listen" in title_lower:
+            receipts = guidance_receipts
+        else:
+            receipts = []
         sections.append({"title": title, "content": content, "receipts": receipts})
 
     generated_at = datetime.now(timezone.utc).isoformat()

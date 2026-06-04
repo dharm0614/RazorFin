@@ -25,7 +25,7 @@ export type HomeStackParamList = {
   FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
   EarningsBrief: { ticker: string };
-  TranscriptDetail: { ticker: string; transcriptId: string };
+  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
 };
 
 export type AlertsStackParamList = {

@@ -116,13 +116,37 @@ export interface AlertListResponse {
 export interface Receipt {
   chunk_id: string;
   filing_id?: string;
+  transcript_id?: string;
   ticker?: string;
+  source_type?: string;
   section_name: string;
   page_number: number;
   chunk_raw_text: string;
   sentence_text: string;
   sentence_char_start: number;
   sentence_char_end: number;
+}
+
+export interface TranscriptContentChunk {
+  text: string;
+  section: string;
+  index: number;
+  speaker_name?: string | null;
+}
+
+export interface TranscriptContent {
+  transcript_id: string;
+  ticker: string;
+  company_name: string | null;
+  earnings_date: string | null;
+  fiscal_quarter?: string | null;
+  fiscal_year?: number | null;
+  call_type?: string | null;
+  body_text: string;
+  prepared_remarks: string;
+  qa_section: string;
+  chunks: TranscriptContentChunk[];
+  highlight_section?: string | null;
 }
 
 export interface FilingContentChunk {
@@ -205,6 +229,7 @@ export interface ChatQueryResponse {
   credits_remaining: number | null;
   unlimited: boolean;
   days_before_earnings: number | null;
+  session_id?: string | null;
 }
 
 export interface CompanyProfile {

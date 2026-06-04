@@ -467,6 +467,29 @@ async def ensure_schema_updates() -> None:
             UNIQUE(ticker, date)
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title VARCHAR(200) NOT NULL DEFAULT 'Chat',
+            ticker VARCHAR(20) NOT NULL DEFAULT '',
+            context_type VARCHAR(32),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_chat_sessions_user_updated ON chat_sessions (user_id, updated_at DESC)",
+        """
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            session_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+            role VARCHAR(16) NOT NULL,
+            content TEXT NOT NULL,
+            receipts JSONB,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_chat_messages_session_id ON chat_messages (session_id)",
     ]
     async with engine.begin() as conn:
         for stmt in statements:
@@ -490,6 +513,8 @@ async def create_tables() -> list[str]:
         HealthScore,
         Holding,
         Note,
+        ChatSession,
+        ChatMessage,
         Portfolio,
         Referral,
         ReferralCode,

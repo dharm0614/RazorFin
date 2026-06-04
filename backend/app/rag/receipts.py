@@ -9,28 +9,15 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.models import Chunk, Filing
+from backend.app.models import Chunk, Filing, Transcript
+from backend.app.rag.citations import citation_context
 
-_CITE_PATTERN = re.compile(
-    r"\[CITE:([0-9a-fA-F\-]{36})\]|CITE:([0-9a-fA-F\-]{36})",
-)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 def _split_sentences(text: str) -> list[str]:
     parts = _SENTENCE_SPLIT.split(text.strip())
     return [s.strip() for s in parts if s.strip()]
-
-
-def _citation_context(answer: str, cite_id: UUID, window: int = 280) -> str:
-    """Text surrounding a citation in Claude's answer (for sentence matching)."""
-    cid = str(cite_id)
-    for match in _CITE_PATTERN.finditer(answer):
-        cited = match.group(1) or match.group(2)
-        if cited and cited.lower() == cid.lower():
-            start = max(0, match.start() - window)
-            return answer[start : match.start()]
-    return answer[-window:]
 
 
 def _word_overlap(a: str, b: str) -> float:
@@ -77,10 +64,32 @@ def _best_sentence_fuzzy(chunk: Chunk, context: str) -> Optional[str]:
     return max(sentences, key=lambda s: _word_overlap(s, context))
 
 
+async def _first_chunk_for_transcript(
+    db: AsyncSession, transcript_id: UUID, section_hint: Optional[str] = None
+) -> Optional[Chunk]:
+    query = (
+        select(Chunk)
+        .where(Chunk.transcript_id == transcript_id)
+        .order_by(Chunk.chunk_index)
+    )
+    result = await db.execute(query)
+    rows = list(result.scalars().all())
+    if not rows:
+        return None
+    if section_hint:
+        needle = section_hint.lower().replace("_", " ")
+        for c in rows:
+            sec = (c.section_name or "").lower().replace("_", " ")
+            if needle in sec or sec in needle:
+                return c
+    return rows[0]
+
+
 async def _resolve_chunk(
     cite_id: UUID,
     chunk_by_id: dict[UUID, Chunk],
     db: Optional[AsyncSession],
+    section_hint: Optional[str] = None,
 ) -> Optional[Chunk]:
     chunk = chunk_by_id.get(cite_id)
     if chunk is not None:
@@ -108,11 +117,25 @@ async def _resolve_chunk(
         .order_by(Chunk.chunk_index)
         .limit(1)
     )
+    chunk = result.scalars().first()
+    if chunk is not None:
+        return chunk
+
+    transcript = await db.scalar(select(Transcript).where(Transcript.id == cite_id))
+    if transcript is not None:
+        return await _first_chunk_for_transcript(db, transcript.id, section_hint)
+
+    result = await db.execute(
+        select(Chunk)
+        .where(Chunk.transcript_id == cite_id)
+        .order_by(Chunk.chunk_index)
+        .limit(1)
+    )
     return result.scalars().first()
 
 
 def _receipt_dict(chunk: Chunk, answer: str, cite_id: UUID) -> dict[str, Any]:
-    context = _citation_context(answer, cite_id)
+    context = citation_context(answer, cite_id)
     sentence = _best_sentence_exact(chunk, context)
     if sentence is None:
         sentence = _best_sentence_fuzzy(chunk, context)
@@ -127,11 +150,16 @@ def _receipt_dict(chunk: Chunk, answer: str, cite_id: UUID) -> dict[str, Any]:
         sentence_char_start = chunk.char_start or 0
         sentence_char_end = chunk.char_end or sentence_char_start
 
-    filing_id = str(chunk.filing_id) if chunk.filing_id else str(chunk.id)
+    source_type = chunk.source_type or ("transcript" if chunk.transcript_id else "filing")
+    filing_id = str(chunk.filing_id) if chunk.filing_id else None
+    transcript_id = str(chunk.transcript_id) if chunk.transcript_id else None
+
     return {
         "chunk_id": str(chunk.id),
         "filing_id": filing_id,
+        "transcript_id": transcript_id,
         "ticker": (chunk.ticker or "").upper(),
+        "source_type": source_type,
         "section_name": chunk.section_name or "General",
         "page_number": chunk.page_number or 1,
         "chunk_raw_text": chunk.raw_text or "",
@@ -150,7 +178,7 @@ async def build_receipts(
     db: Optional[AsyncSession] = None,
 ) -> list[dict[str, Any]]:
     """
-    Build receipt objects for each cited chunk or filing id with sentence-level highlights.
+    Build receipt objects for each cited chunk, filing id, or transcript id.
     """
     chunk_by_id = {chunk.id: chunk for chunk in chunks}
     receipts: list[dict[str, Any]] = []
@@ -165,4 +193,22 @@ async def build_receipts(
             continue
         receipts.append(_receipt_dict(chunk, answer, cite_id))
 
+    return receipts
+
+
+async def build_receipts_from_chunks(
+    chunk_ids: list[UUID],
+    chunks: list[Chunk],
+    db: Optional[AsyncSession] = None,
+) -> list[dict[str, Any]]:
+    """Build receipts for known chunk rows (e.g. earnings brief sections)."""
+    chunk_by_id = {chunk.id: chunk for chunk in chunks}
+    receipts: list[dict[str, Any]] = []
+    for cid in chunk_ids:
+        chunk = chunk_by_id.get(cid)
+        if chunk is None and db is not None:
+            chunk = await db.scalar(select(Chunk).where(Chunk.id == cid))
+        if chunk is None:
+            continue
+        receipts.append(_receipt_dict(chunk, chunk.raw_text or "", cid))
     return receipts

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, TextInput } from 'react-native';
+import { ActivityIndicator, Keyboard, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { chat, filings } from '../api/client';
+import { chat } from '../api/client';
 import type { Receipt } from '../api/types';
 import { ChatScreenLayout, type ChatLayoutMessage } from '../components/chat/ChatScreenLayout';
 import { useTrial } from '../context/TrialContext';
@@ -17,6 +17,7 @@ import type {
 } from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
 import { createWordStreamReveal } from '../utils/streamingText';
+import { openCitationSource } from '../utils/openCitation';
 import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 type Props =
@@ -54,11 +55,14 @@ export function ChatScreen({ route, navigation }: Props) {
     contextType,
     contextData,
     presentationModal,
+    sessionId: routeSessionId,
   } = route.params;
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
+  const sessionIdRef = useRef<string | undefined>(routeSessionId);
 
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loadingSession, setLoadingSession] = useState(!!routeSessionId);
   const [conversationHistory, setConversationHistory] = useState<
     Array<{ role: string; content: string }>
   >([]);
@@ -66,7 +70,7 @@ export function ChatScreen({ route, navigation }: Props) {
   const [isFocused, setIsFocused] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false);
-  const sendQueueRef = useRef<string[]>([]);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
 
   const isModal = presentationModal === true || route.name === 'ContextChat';
   const contextLabel = contextLabelFor(ticker, contextType ?? 'general', filingLabel);
@@ -83,43 +87,56 @@ export function ChatScreen({ route, navigation }: Props) {
     }
   }, [autoFocus]);
 
+  useEffect(() => {
+    sessionIdRef.current = routeSessionId;
+  }, [routeSessionId]);
+
+  useEffect(() => {
+    if (!routeSessionId) {
+      setLoadingSession(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const detail = await chat.getSession(routeSessionId);
+        if (cancelled) return;
+        sessionIdRef.current = detail.id;
+        const restored: Message[] = detail.messages.map((m) => ({
+          id: m.id,
+          role: m.role as 'user' | 'assistant',
+          content: m.content,
+          receipts: m.receipts,
+        }));
+        setMessages(restored);
+        setConversationHistory(
+          detail.messages.map((m) => ({ role: m.role, content: m.content }))
+        );
+      } catch {
+        if (!cancelled) {
+          setMessages([]);
+          setConversationHistory([]);
+        }
+      } finally {
+        if (!cancelled) setLoadingSession(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [routeSessionId]);
+
   const openFiling = useCallback(
-    (targetFilingId: string, sectionName: string) => {
-      void (async () => {
-        const highlight = sectionName.replace(/_/g, ' ');
-        let resolvedTicker = ticker;
-        if (resolvedTicker === 'PORTFOLIO' || !resolvedTicker) {
-          try {
-            const content = await filings.getContent(targetFilingId, highlight);
-            resolvedTicker = content.ticker;
-          } catch {
-            Alert.alert(
-              'Filing unavailable',
-              'This source document could not be loaded.'
-            );
-            return;
-          }
-        }
-        const params = {
-          ticker: resolvedTicker,
-          filingId: targetFilingId,
-          highlight,
-        };
-        const state = navigation.getState();
-        if ((state.routeNames as string[]).includes('FilingDetail')) {
-          (navigation as { navigate: (s: string, p: object) => void }).navigate(
-            'FilingDetail',
-            params
-          );
-          return;
-        }
-        if (navigationRef.isReady()) {
-          navigationRef.navigate('Main', {
-            screen: 'Home',
-            params: { screen: 'FilingDetail', params },
-          });
-        }
-      })();
+    (sourceId: string, sectionName: string) => {
+      void openCitationSource({
+        sourceId,
+        sectionName,
+        ticker: ticker === 'PORTFOLIO' ? '' : ticker,
+        stackNav: navigation as {
+          navigate: (screen: string, params: object) => void;
+          getState: () => { routeNames: string[] };
+        },
+      });
     },
     [navigation, ticker]
   );
@@ -175,6 +192,7 @@ export function ChatScreen({ route, navigation }: Props) {
             contextData: contextData ?? null,
             conversationHistory: historyForApi,
             filingId: filingId ?? null,
+            sessionId: sessionIdRef.current ?? null,
           },
           {
             onText: (chunk) => {
@@ -183,6 +201,9 @@ export function ChatScreen({ route, navigation }: Props) {
               reveal.push(piece);
             },
             onDone: (meta) => {
+              if (meta.session_id) {
+                sessionIdRef.current = meta.session_id;
+              }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId ? { ...m, receipts: meta.receipts } : m
@@ -193,14 +214,17 @@ export function ChatScreen({ route, navigation }: Props) {
           }
         );
       } catch {
-        failed = true;
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? { ...m, content: 'Something went wrong. Please try again.' }
-              : m
-          )
-        );
+        const partial = stripChatDisclaimer(reveal.getFullText().trim());
+        if (!partial) {
+          failed = true;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: 'Something went wrong. Please try again.' }
+                : m
+            )
+          );
+        }
       } finally {
         await reveal.flush();
         setIsLoading(false);
@@ -247,8 +271,16 @@ export function ChatScreen({ route, navigation }: Props) {
     [requireTrial, handleSend]
   );
 
-  const canSend = inputText.trim().length > 0;
+  const canSend = inputText.trim().length > 0 && !loadingSession;
   const showTyping = isLoading && awaitingFirstToken;
+
+  if (loadingSession) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
 
   return (
     <ChatScreenLayout

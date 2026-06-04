@@ -18,10 +18,12 @@ type Props = NativeStackScreenProps<HomeStackParamList, 'TranscriptDetail'>;
 type Tab = 'prepared' | 'qa';
 
 export function TranscriptDetailScreen({ route, navigation }: Props) {
-  const { ticker, transcriptId } = route.params;
+  const { ticker, transcriptId, highlightSection } = route.params;
   const [detail, setDetail] = useState<TranscriptDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Tab>('prepared');
+  const initialTab: Tab =
+    highlightSection && /qa/i.test(highlightSection) ? 'qa' : 'prepared';
+  const [tab, setTab] = useState<Tab>(initialTab);
 
   useEffect(() => {
     (async () => {

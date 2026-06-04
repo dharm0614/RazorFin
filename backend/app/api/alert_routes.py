@@ -47,6 +47,10 @@ class ReceiptItem(BaseModel):
     sentence_text: str
     sentence_char_start: int
     sentence_char_end: int
+    filing_id: Optional[str] = None
+    transcript_id: Optional[str] = None
+    ticker: Optional[str] = None
+    source_type: Optional[str] = None
 
 
 class AlertDetailResponse(BaseModel):

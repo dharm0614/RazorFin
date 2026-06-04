@@ -109,6 +109,30 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
 
+  const handleCitation = useCallback(
+    (r: Receipt) => {
+      const sectionSlug = (r.section_name || 'general').replace(/\s+/g, '_').toLowerCase();
+      if (r.transcript_id || r.source_type === 'transcript') {
+        navigation.navigate('TranscriptDetail', {
+          ticker,
+          transcriptId: r.transcript_id || r.chunk_id,
+          highlightSection: sectionSlug,
+        });
+        return;
+      }
+      if (r.filing_id) {
+        navigation.navigate('FilingDetail', {
+          ticker,
+          filingId: r.filing_id,
+          highlight: r.section_name,
+        });
+        return;
+      }
+      setSelectedReceipt(r);
+    },
+    [navigation, ticker]
+  );
+
   const openAskAi = useCallback(() => {
     if (!brief) return;
     const chatParams: ChatScreenParams = {
@@ -268,7 +292,7 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
         </PressableScale>
 
         {sections.map((section, idx) => (
-          <SectionCard key={idx} section={section} onCitation={setSelectedReceipt} />
+          <SectionCard key={idx} section={section} onCitation={handleCitation} />
         ))}
 
         <InvestmentDisclaimer style={{ marginTop: spacing.lg }} />

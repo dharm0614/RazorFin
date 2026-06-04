@@ -15,4 +15,5 @@ export type ChatScreenParams = {
   contextType?: ChatContextType;
   contextData?: Record<string, unknown> | null;
   presentationModal?: boolean;
+  sessionId?: string;
 };

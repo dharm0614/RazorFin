@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator, Optional, Sequence
 from uuid import UUID
 
-from backend.app.models import Chunk
+from sqlalchemy import desc, select
+
+from backend.app.models import Chunk, Transcript
 from backend.app.rag.chat_messages import build_current_user_message
 from backend.app.rag.pipeline import (
     _call_claude,
@@ -32,11 +34,7 @@ _PRE_BRIEF_PHRASES = (
     "the brief",
 )
 
-_CITE_INLINE_PATTERN = re.compile(
-    r"\[\[CITE:([0-9a-fA-F\-]{36}):([^\]]+)\]\]"
-    r"|\[CITE:([0-9a-fA-F\-]{36})\]"
-    r"|CITE:([0-9a-fA-F\-]{36})",
-)
+from backend.app.rag.citations import CITE_INLINE_PATTERN, parse_cited_ids_from_answer
 
 _QUERY_EXPANSIONS: dict[str, str] = {
     "earnings per share": (
@@ -167,7 +165,7 @@ async def fetch_portfolio_chunks(
     """Retrieve filing excerpts across all portfolio holdings."""
     all_chunks: list[Chunk] = []
     total_matches = 0
-    for t in portfolio_tickers[:10]:
+    for t in portfolio_tickers[:6]:
         chunks, count = await fetch_supporting_chunks(
             question=question,
             ticker=t,
@@ -246,8 +244,35 @@ async def prepare_chat(
             context_data=context_data,
             filing_type=filing_type,
             filing_id=filing_id,
-            source_types=source_types,
+            source_types=source_types or ["filing", "transcript", "insider"],
         )
+
+        if (
+            context_type == "pre_earnings_brief"
+            and db is not None
+            and isinstance(db, AsyncSession)
+        ):
+            latest_tr = await db.scalar(
+                select(Transcript)
+                .where(Transcript.ticker == ticker_upper)
+                .order_by(desc(Transcript.earnings_date).nulls_last())
+                .limit(1)
+            )
+            if latest_tr:
+                tr_rows = await db.execute(
+                    select(Chunk)
+                    .where(Chunk.transcript_id == latest_tr.id)
+                    .order_by(Chunk.chunk_index)
+                    .limit(12)
+                )
+                seen_ids = {c.id for c in chunks}
+                added = 0
+                for tc in tr_rows.scalars().all():
+                    if tc.id not in seen_ids:
+                        chunks.append(tc)
+                        seen_ids.add(tc.id)
+                        added += 1
+                match_count += added
 
     company_context = ""
     if not is_portfolio:
@@ -292,20 +317,9 @@ async def prepare_chat(
     )
 
 
-def parse_cited_ids_from_answer(answer: str) -> list[UUID]:
-    """Extract chunk or filing UUIDs cited in the answer."""
-    seen: set[str] = set()
-    ids: list[UUID] = []
-    for match in _CITE_INLINE_PATTERN.finditer(answer):
-        for raw in (match.group(1), match.group(3), match.group(4)):
-            if not raw or raw in seen:
-                continue
-            try:
-                UUID(raw)
-            except ValueError:
-                continue
-            seen.add(raw)
-            ids.append(UUID(raw))
+def parse_cited_ids_from_answer_full(answer: str) -> list[UUID]:
+    """Extract all cited UUIDs (inline + legacy patterns)."""
+    ids = parse_cited_ids_from_answer(answer)
     for cid in _parse_cited_chunk_ids(answer):
         if cid not in ids:
             ids.append(cid)
@@ -320,8 +334,12 @@ async def finalize_chat_answer(
     question: str,
     db: Optional[Any] = None,
 ) -> dict[str, Any]:
-    cited_ids = parse_cited_ids_from_answer(answer)
-    receipts = await build_receipts(cited_ids, chunks, answer, db=db)
+    cited_ids = parse_cited_ids_from_answer_full(answer)
+    try:
+        receipts = await build_receipts(cited_ids, chunks, answer, db=db)
+    except Exception:
+        logger.exception("build_receipts failed ticker=%s", ticker)
+        receipts = []
     return {
         "answer": answer,
         "receipts": receipts,
