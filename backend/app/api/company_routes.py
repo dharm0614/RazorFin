@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -193,6 +192,39 @@ class CompanyProfileResponse(BaseModel):
     is_on_watchlist: bool = False
     earnings_aftermath: Optional[EarningsAftermathSection] = None
     decision_support_cached_at: Optional[datetime] = None
+    decision_support: Optional[DecisionSupportAnalysis] = None
+
+
+def _analysis_from_raw(raw: dict[str, Any]) -> DecisionSupportAnalysis:
+    """Build API model from cached JSON; tolerate partial Claude payloads."""
+    def signals(key: str) -> list[DecisionSupportSignal]:
+        out: list[DecisionSupportSignal] = []
+        for item in raw.get(key) or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                out.append(DecisionSupportSignal(**item))
+            except Exception:
+                continue
+        return out
+
+    insider_raw = raw.get("insider_activity") or {}
+    if not isinstance(insider_raw, dict):
+        insider_raw = {}
+    try:
+        insider = InsiderActivityAnalysis(**insider_raw)
+    except Exception:
+        insider = InsiderActivityAnalysis(
+            summary=str(insider_raw.get("summary") or ""),
+            net_sentiment=str(insider_raw.get("net_sentiment") or "neutral"),
+            transactions=insider_raw.get("transactions") or [],
+        )
+
+    return DecisionSupportAnalysis(
+        going_well=signals("going_well"),
+        watch_for=signals("watch_for"),
+        insider_activity=insider,
+    )
 
 
 class EarningsBriefSection(BaseModel):
@@ -749,6 +781,30 @@ async def company_profile(
         is_on_watchlist=on_watchlist is not None,
         earnings_aftermath=earnings_aftermath,
         decision_support_cached_at=decision_support_cached_at,
+        decision_support=decision_support_payload,
+    )
+
+
+@router.get("/{ticker}/decision-support", response_model=DecisionSupportResponse)
+async def get_decision_support(
+    ticker: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DecisionSupportResponse:
+    """Return cached analysis only — fast path for mobile (no Claude call)."""
+    ticker = ticker.upper()
+    cached = await get_cached_analysis(db, user.id, ticker, include_shared=True)
+    if not cached:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis not ready yet",
+        )
+    analysis_raw, generated_at = cached
+    return DecisionSupportResponse(
+        ticker=ticker,
+        analysis=_analysis_from_raw(analysis_raw),
+        generated_at=generated_at,
+        cached=True,
     )
 
 
@@ -764,28 +820,17 @@ async def decision_support(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Company {ticker} not found")
 
     try:
-        analysis_raw, generated_at, cached = await asyncio.wait_for(
-            generate_decision_support(db, user.id, ticker),
-            timeout=28.0,
+        analysis_raw, generated_at, cached = await generate_decision_support(
+            db, user.id, ticker
         )
-    except asyncio.TimeoutError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Analysis timed out. Please try again.",
-        ) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Decision support analysis failed") from exc
 
-    analysis = DecisionSupportAnalysis(
-        going_well=[DecisionSupportSignal(**s) for s in analysis_raw.get("going_well", [])],
-        watch_for=[DecisionSupportSignal(**s) for s in analysis_raw.get("watch_for", [])],
-        insider_activity=InsiderActivityAnalysis(**analysis_raw.get("insider_activity", {})),
-    )
     return DecisionSupportResponse(
         ticker=ticker,
-        analysis=analysis,
+        analysis=_analysis_from_raw(analysis_raw),
         generated_at=generated_at,
         cached=cached,
     )

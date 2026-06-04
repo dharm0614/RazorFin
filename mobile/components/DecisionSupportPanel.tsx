@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 
 import { companies } from '../api/client';
-import type { DecisionSupportResponse } from '../api/types';
+import type { DecisionSupportAnalysis, DecisionSupportResponse } from '../api/types';
 import { formatApiError } from '../utils/apiErrors';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from './ui/PressableScale';
@@ -16,8 +16,16 @@ import { PressableScale } from './ui/PressableScale';
 interface Props {
   ticker: string;
   cachedAt?: string | null;
+  initialAnalysis?: DecisionSupportAnalysis | null;
   onOpenFiling: (filingId: string, signal?: string) => void;
 }
+
+const GENERATION_STEPS = [
+  'Reviewing the last 8 quarters of SEC filings…',
+  'Scanning insider transactions and Form 4 activity…',
+  'Comparing earnings call guidance to recent results…',
+  'Synthesizing what matters for your decision…',
+];
 
 function CollapsibleSection({
   title,
@@ -44,11 +52,54 @@ function CollapsibleSection({
   );
 }
 
-export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) {
+function toResult(
+  ticker: string,
+  analysis: DecisionSupportAnalysis,
+  generatedAt: string,
+  cached: boolean
+): DecisionSupportResponse {
+  return { ticker, analysis, generated_at: generatedAt, cached };
+}
+
+export function DecisionSupportPanel({
+  ticker,
+  cachedAt,
+  initialAnalysis,
+  onOpenFiling,
+}: Props) {
+  const initialResult = useMemo(() => {
+    if (!initialAnalysis) return null;
+    const generatedAt = cachedAt ?? new Date().toISOString();
+    return toResult(ticker, initialAnalysis, generatedAt, true);
+  }, [ticker, cachedAt, initialAnalysis]);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<DecisionSupportResponse | null>(null);
-  const [expanded, setExpanded] = useState<string | null>('going_well');
+  const [result, setResult] = useState<DecisionSupportResponse | null>(initialResult);
+  const [expanded, setExpanded] = useState<string | null>(
+    initialResult ? 'going_well' : null
+  );
+  const [stepIndex, setStepIndex] = useState(0);
+
+  useEffect(() => {
+    setResult(initialResult);
+    setError(null);
+    setLoading(false);
+    if (initialResult) {
+      setExpanded('going_well');
+    }
+  }, [initialResult]);
+
+  useEffect(() => {
+    if (!loading) {
+      setStepIndex(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setStepIndex((i) => (i + 1) % GENERATION_STEPS.length);
+    }, 8000);
+    return () => clearInterval(id);
+  }, [loading]);
 
   const runAnalysis = async () => {
     setLoading(true);
@@ -62,7 +113,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
       setError(
         formatApiError(
           err,
-          'Analysis timed out or failed. Check your connection and try again.'
+          'We could not finish the analysis right now. Please try again shortly.'
         )
       );
     } finally {
@@ -72,7 +123,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
 
   const analysis = result?.analysis;
   const generatedAt = result?.generated_at ?? cachedAt;
-  const showCachedLabel = result?.cached || (cachedAt && !loading && !error);
+  const showCachedLabel = Boolean(result?.cached && generatedAt);
 
   const sentimentColor = (sentiment: string) => {
     if (sentiment === 'bullish') return '#3B82F6';
@@ -80,20 +131,28 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
     return colors.textSecondary;
   };
 
+  const hasContent =
+    analysis &&
+    (analysis.going_well.length > 0 ||
+      analysis.watch_for.length > 0 ||
+      Boolean(analysis.insider_activity?.summary));
+
   return (
     <View style={styles.wrap}>
-      {!analysis && !loading ? (
+      {!hasContent && !loading ? (
         <PressableScale style={styles.analyzeBtn} onPress={() => void runAnalysis()}>
           <Text style={styles.analyzeBtnText}>Analyze This Company</Text>
+          <Text style={styles.analyzeBtnSub}>
+            Deep read across filings, insiders, and earnings — typically under a minute
+          </Text>
         </PressableScale>
       ) : null}
 
       {loading ? (
         <View style={styles.loadingBox}>
           <ActivityIndicator color={colors.accentAmber} />
-          <Text style={styles.loadingText}>
-            Analyzing 8 quarters of filings, insider activity, and earnings history.
-          </Text>
+          <Text style={styles.loadingTitle}>Building your analysis</Text>
+          <Text style={styles.loadingText}>{GENERATION_STEPS[stepIndex]}</Text>
         </View>
       ) : null}
 
@@ -106,7 +165,7 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
         </View>
       ) : null}
 
-      {analysis ? (
+      {hasContent && analysis ? (
         <View style={styles.results}>
           {showCachedLabel && generatedAt ? (
             <Text style={styles.cachedLabel}>
@@ -185,6 +244,10 @@ export function DecisionSupportPanel({ ticker, cachedAt, onOpenFiling }: Props) 
             ))}
           </CollapsibleSection>
 
+          <PressableScale style={styles.refreshBtn} onPress={() => void runAnalysis()}>
+            <Text style={styles.refreshText}>Refresh analysis</Text>
+          </PressableScale>
+
           <Text style={styles.disclaimer}>
             This analysis is based on publicly available SEC filings and is not
             investment advice. All claims are sourced to primary documents. Tap any
@@ -211,6 +274,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 16,
   },
+  analyzeBtnSub: {
+    ...typography.caption,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    lineHeight: 18,
+    color: colors.textSecondary,
+  },
   loadingBox: {
     backgroundColor: colors.cardBackground,
     borderRadius: radius.lg,
@@ -218,6 +288,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     marginTop: spacing.sm,
+  },
+  loadingTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginTop: spacing.xs,
   },
   loadingText: {
     ...typography.caption,
@@ -231,10 +307,10 @@ const styles = StyleSheet.create({
     padding: spacing.base,
     marginTop: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.danger,
+    borderColor: colors.border,
   },
   errorText: {
-    color: colors.danger,
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',
@@ -255,6 +331,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     marginBottom: spacing.sm,
+  },
+  refreshBtn: {
+    alignSelf: 'center',
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  refreshText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.accentGreen,
   },
   section: {
     backgroundColor: colors.cardBackground,

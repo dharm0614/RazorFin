@@ -442,7 +442,7 @@ export const companies = {
   async earningsBrief(ticker: string): Promise<EarningsBrief> {
     const { data } = await api.get<EarningsBrief>(
       `/companies/${ticker}/earnings-brief`,
-      { timeout: 30000 }
+      { timeout: 120000 }
     );
     return data;
   },
@@ -466,11 +466,19 @@ export const companies = {
     return data;
   },
 
+  async getDecisionSupport(ticker: string): Promise<DecisionSupportResponse> {
+    const { data } = await api.get<DecisionSupportResponse>(
+      `/companies/${ticker}/decision-support`,
+      { timeout: 15000 }
+    );
+    return data;
+  },
+
   async decisionSupport(ticker: string): Promise<DecisionSupportResponse> {
     const { data } = await api.post<DecisionSupportResponse>(
       `/companies/${ticker}/decision-support`,
       {},
-      { timeout: 30000 }
+      { timeout: 120000 }
     );
     return data;
   },

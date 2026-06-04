@@ -202,6 +202,9 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={colors.accentGreen} />
+        <Text style={styles.loadingBriefText}>
+          Preparing your pre-earnings brief…
+        </Text>
       </View>
     );
   }
@@ -352,6 +355,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.background,
+    paddingHorizontal: spacing.xl,
+  },
+  loadingBriefText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: spacing.base,
+    textAlign: 'center',
     paddingHorizontal: spacing.xl,
   },
   errorText: {

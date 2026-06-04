@@ -280,6 +280,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       <DecisionSupportPanel
         ticker={ticker}
         cachedAt={profile.decision_support_cached_at}
+        initialAnalysis={profile.decision_support}
         onOpenFiling={openFiling}
       />
 

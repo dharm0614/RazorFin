@@ -225,6 +225,7 @@ export interface CompanyProfile {
   is_on_watchlist?: boolean;
   earnings_aftermath?: EarningsAftermathSection | null;
   decision_support_cached_at?: string | null;
+  decision_support?: DecisionSupportAnalysis | null;
 }
 
 export interface DecisionSupportSignal {

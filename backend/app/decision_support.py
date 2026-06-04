@@ -174,33 +174,58 @@ def _parse_json_response(text: str) -> dict[str, Any]:
     return json.loads(cleaned)
 
 
+def _cache_is_fresh(generated_at: datetime) -> bool:
+    gen = generated_at if generated_at.tzinfo else generated_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - gen <= timedelta(hours=CACHE_HOURS)
+
+
 async def get_cached_analysis(
-    db: AsyncSession, user_id: UUID, ticker: str
+    db: AsyncSession,
+    user_id: UUID,
+    ticker: str,
+    *,
+    include_shared: bool = True,
 ) -> Optional[tuple[dict[str, Any], datetime]]:
+    """User-specific cache first, then any fresh cache for this ticker (portfolio staples)."""
+    ticker_u = ticker.upper()
+
     row = await db.scalar(
         select(DecisionSupportCache)
         .where(
             DecisionSupportCache.user_id == user_id,
-            func.upper(DecisionSupportCache.ticker) == ticker.upper(),
+            func.upper(DecisionSupportCache.ticker) == ticker_u,
         )
         .order_by(desc(DecisionSupportCache.generated_at))
         .limit(1)
     )
-    if not row or not row.analysis_json:
+    if row and row.analysis_json and row.generated_at and _cache_is_fresh(row.generated_at):
+        return row.analysis_json, row.generated_at
+
+    if not include_shared:
         return None
-    age = datetime.now(timezone.utc) - (
-        row.generated_at if row.generated_at.tzinfo else row.generated_at.replace(tzinfo=timezone.utc)
+
+    shared = await db.scalar(
+        select(DecisionSupportCache)
+        .where(func.upper(DecisionSupportCache.ticker) == ticker_u)
+        .order_by(desc(DecisionSupportCache.generated_at))
+        .limit(1)
     )
-    if age > timedelta(hours=CACHE_HOURS):
-        return None
-    return row.analysis_json, row.generated_at
+    if (
+        shared
+        and shared.analysis_json
+        and shared.generated_at
+        and _cache_is_fresh(shared.generated_at)
+    ):
+        return shared.analysis_json, shared.generated_at
+
+    return None
 
 
 async def generate_decision_support(
     db: AsyncSession, user_id: UUID, ticker: str
 ) -> tuple[dict[str, Any], datetime, bool]:
     """Returns (analysis, generated_at, cached)."""
-    cached = await get_cached_analysis(db, user_id, ticker)
+    cached = await get_cached_analysis(db, user_id, ticker, include_shared=True)
     if cached:
         return cached[0], cached[1], True
 
@@ -217,7 +242,10 @@ async def generate_decision_support(
         messages=[{"role": "user", "content": context}],
     )
     text = "".join(block.text for block in response.content if block.type == "text")
-    analysis = _parse_json_response(text)
+    try:
+        analysis = _parse_json_response(text)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise RuntimeError("Analysis could not be parsed; please try again") from exc
     now = datetime.now(timezone.utc)
 
     row = DecisionSupportCache(

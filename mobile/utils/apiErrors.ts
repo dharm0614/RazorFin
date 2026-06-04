@@ -4,7 +4,7 @@ import axios from 'axios';
 export function formatApiError(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err)) {
     if (err.code === 'ECONNABORTED' || err.message.toLowerCase().includes('timeout')) {
-      return 'Request timed out. Please try again.';
+      return 'This is taking longer than usual. Please try again in a moment.';
     }
     const detail = err.response?.data?.detail;
     if (typeof detail === 'string' && detail.trim()) {
