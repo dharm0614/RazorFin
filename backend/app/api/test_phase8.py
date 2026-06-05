@@ -29,7 +29,7 @@ from config import get_settings, settings
 stripe.api_key = settings.stripe_secret_key
 
 BASE_URL = "http://127.0.0.1:8000"
-TEST_EMAIL = "phase8@razorfin.com"
+TEST_EMAIL = "phase8@razorfin.app"
 TEST_PASSWORD = "TestPass123!"
 TEST_TICKER = "CIK1745032"
 RESULTS: dict[str, bool] = {}

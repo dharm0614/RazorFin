@@ -12,7 +12,7 @@ from config import settings
 logger = logging.getLogger(__name__)
 
 _BRAND_GREEN = "#0A3D2A"
-_PASSWORD_RESET_FROM = "RazorFin <support@razorfin.com>"
+_PASSWORD_RESET_FROM = "RazorFin <support@razorfin.app>"
 _APP_STORE_URL = "https://apps.apple.com/app/razorfin"
 _GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.razorfin.app"
 
@@ -30,7 +30,7 @@ def _configure_resend() -> bool:
 
 
 def _from_address() -> str:
-    addr = (settings.resend_from_email or "onboarding@resend.dev").strip()
+    addr = (settings.resend_from_email or "support@razorfin.app").strip()
     return f"RazorFin <{addr}>"
 
 

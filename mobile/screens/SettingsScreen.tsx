@@ -242,7 +242,7 @@ export function SettingsScreen() {
         />
         <LinkRow
           label="Contact Support"
-          onPress={() => Linking.openURL('mailto:support@razorfin.com')}
+          onPress={() => Linking.openURL('mailto:support@razorfin.app')}
           last
         />
       </Group>

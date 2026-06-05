@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-APPLE_REVIEWER_EMAIL = "apple-review@razorfin.com"
+APPLE_REVIEWER_EMAIL = "apple-review@razorfin.app"
 
 BYPASS_EMAILS: frozenset[str] = frozenset(
     {

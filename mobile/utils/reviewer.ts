@@ -1,5 +1,5 @@
 /** Must match backend BYPASS_EMAILS / APPLE_REVIEWER_EMAIL. */
-export const APPLE_REVIEWER_EMAIL = 'apple-review@razorfin.com';
+export const APPLE_REVIEWER_EMAIL = 'apple-review@razorfin.app';
 
 export const BYPASS_EMAILS = [
   APPLE_REVIEWER_EMAIL,

@@ -36,8 +36,8 @@ from config import get_settings, settings
 
 stripe.api_key = settings.stripe_secret_key
 
-TEST_EMAIL_1 = "test@razorfin.com"
-TEST_EMAIL_2 = "test2@razorfin.com"
+TEST_EMAIL_1 = "test@razorfin.app"
+TEST_EMAIL_2 = "test2@razorfin.app"
 TEST_PASSWORD = "TestPass123!"
 REGISTER_BODY = {
     "email": TEST_EMAIL_1,

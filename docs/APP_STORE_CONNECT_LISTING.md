@@ -10,14 +10,19 @@ Copy each section into [App Store Connect](https://appstoreconnect.apple.com) fo
 | **Version** | 1.0 |
 | **Sign-in required** | Yes |
 
+### Marketing URL
+```
+https://razorfin.app
+```
+
 ### Support URL
 ```
-https://razorfin-api-production.up.railway.app/terms
+https://razorfin.app/terms
 ```
 
 ### Privacy Policy URL
 ```
-https://razorfin-api-production.up.railway.app/privacy
+https://razorfin.app/privacy
 ```
 
 ### Keywords (100 char max)
@@ -54,7 +59,7 @@ PRICING
 IMPORTANT DISCLAIMER
 RazorFin provides financial information sourced from public SEC filings and market data. This is not investment advice. RazorFin does not recommend buying or selling any security. All investment decisions are your own. Past performance does not guarantee future results.
 
-Questions? support@razorfin.com
+Questions? support@razorfin.app
 
 ## App Review — Sign-in required
 
@@ -62,7 +67,7 @@ Apple requires a demo account. Create a subscriber in production (or use your ow
 
 | Field | Value |
 |-------|--------|
-| **Username** | _(your reviewer email — e.g. apple-review@razorfin.com)_ |
+| **Username** | _(your reviewer email — e.g. apple-review@razorfin.app)_ |
 | **Password** | _(secure password you create)_ |
 
 **Notes for reviewer (optional):**

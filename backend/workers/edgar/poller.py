@@ -35,7 +35,7 @@ from backend.app.redis_client import FILING_PROCESSING_QUEUE, REDIS_URL
 
 logger = logging.getLogger(__name__)
 
-SEC_USER_AGENT: Final[str] = "Mozilla/5.0 RazorFin/1.0 contact@razorfin.com"
+SEC_USER_AGENT: Final[str] = "Mozilla/5.0 RazorFin/1.0 contact@razorfin.app"
 POLL_INTERVAL_SECONDS: Final[int] = 300
 MAX_REQUESTS_PER_SECOND: Final[float] = 10.0
 MAX_RETRIES: Final[int] = 3

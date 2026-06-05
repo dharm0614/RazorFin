@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     # Resend (optional — preferred over SMTP when RESEND_API_KEY is set)
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     resend_from_email: str | None = Field(
-        default="onboarding@resend.dev", alias="RESEND_FROM_EMAIL"
+        default="support@razorfin.app", alias="RESEND_FROM_EMAIL"
     )
 
     # Email (optional — verification links are logged if neither Resend nor SMTP is configured)
