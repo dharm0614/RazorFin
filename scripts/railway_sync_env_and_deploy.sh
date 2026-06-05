@@ -88,7 +88,8 @@ set_vars_for_service() {
     "BIGQUERY_PROJECT_ID=razorfin-analytics"
     "BIGQUERY_DATASET=subscriber_behavior"
     "PLAID_ENV=sandbox"
-    "RESEND_FROM_EMAIL=onboarding@resend.dev"
+    "RESEND_FROM_EMAIL=support@razorfin.app"
+    "APP_PUBLIC_URL=https://razorfin.app"
   )
 
   echo "  Setting $((${#batch[@]} + ${#extras[@]})) variables (--skip-deploys)..."
