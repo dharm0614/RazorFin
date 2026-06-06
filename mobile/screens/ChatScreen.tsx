@@ -56,10 +56,12 @@ export function ChatScreen({ route, navigation }: Props) {
     contextData,
     presentationModal,
     sessionId: routeSessionId,
+    autoSend,
   } = route.params;
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
   const sessionIdRef = useRef<string | undefined>(routeSessionId);
+  const didAutoSendRef = useRef(false);
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [loadingSession, setLoadingSession] = useState(!!routeSessionId);
@@ -257,6 +259,26 @@ export function ChatScreen({ route, navigation }: Props) {
       filingId,
     ]
   );
+
+  useEffect(() => {
+    if (didAutoSendRef.current || !autoSend || !initialQuestion?.trim()) return;
+    if (routeSessionId || loadingSession) return;
+    if (
+      !requireTrial(() => {
+        didAutoSendRef.current = true;
+        void handleSend(initialQuestion);
+      })
+    ) {
+      return;
+    }
+  }, [
+    autoSend,
+    initialQuestion,
+    routeSessionId,
+    loadingSession,
+    requireTrial,
+    handleSend,
+  ]);
 
   const trySend = useCallback(() => {
     const q = inputText.trim();

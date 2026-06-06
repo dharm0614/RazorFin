@@ -340,9 +340,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
           {profileVisitCount === 1 ? (
             <FeatureTooltip
               storageKey="tooltip_compare_seen"
-              align="left"
               title="New — Compare Companies"
-              description="Compare this company side by side with any other. See revenue growth, margins, valuation, and insider activity at a glance."
             />
           ) : null}
         </View>
@@ -366,9 +364,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
           {showThesisTooltip ? (
             <FeatureTooltip
               storageKey="tooltip_thesis_seen"
-              align="right"
               title="New — My Investment Thesis"
-              description="Record why you own this stock, your price target, and key assumptions. RazorFin will alert you when filing changes challenge your thesis."
               onDismiss={() => setShowThesisTooltip(false)}
             />
           ) : null}
