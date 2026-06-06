@@ -15,11 +15,12 @@ _BRAND_GREEN = "#0A3D2A"
 _PASSWORD_RESET_FROM = "RazorFin <support@razorfin.app>"
 _APP_STORE_URL = "https://apps.apple.com/app/razorfin"
 _GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.razorfin.app"
+_API_BASE_URL = "https://razorfin-api-production.up.railway.app"
 
 
-def verification_link(token: str, *, base_url: str) -> str:
-    base = base_url.rstrip("/")
-    return f"{base}/auth/verify-email?token={token}"
+def verification_link(token: str, *, base_url: str = "") -> str:
+    """Always use Railway API URL so verification works without custom DNS."""
+    return f"{_API_BASE_URL}/auth/verify-email?token={token}"
 
 
 def _configure_resend() -> bool:
