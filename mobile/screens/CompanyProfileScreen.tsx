@@ -12,7 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { companies, portfolio, watchlist as watchlistApi } from '../api/client';
+import { companies, portfolio, thesis, watchlist as watchlistApi } from '../api/client';
+import { navigationRef } from '../navigation/navigationRef';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
 import { useToast } from '../components/ui/Toast';
@@ -101,6 +102,10 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
     void refreshBookmarkStatus();
   }, [refreshBookmarkStatus]);
 
+  useEffect(() => {
+    void thesis.get(symbol).then((data) => setHasThesis(data.exists)).catch(() => setHasThesis(false));
+  }, [symbol]);
+
   const handleBookmarkToggle = useCallback(() => {
     if (isBookmarked) {
       const buttons: {
@@ -171,15 +176,17 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
         <PressableScale
           onPress={handleBookmarkToggle}
           style={styles.bookmarkBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           enableHaptic
         >
-          <Bookmark
-            size={22}
-            color={isBookmarked ? colors.gold : colors.textSecondary}
-            fill={isBookmarked ? colors.gold : 'transparent'}
-            strokeWidth={2}
-          />
+          <View style={styles.bookmarkIconWrap}>
+            <Bookmark
+              size={20}
+              color={isBookmarked ? colors.gold : colors.textSecondary}
+              fill={isBookmarked ? colors.gold : 'transparent'}
+              strokeWidth={2}
+            />
+          </View>
         </PressableScale>
       ),
     });
@@ -297,6 +304,32 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
         initialAnalysis={profile.decision_support}
         onOpenFiling={openFiling}
       />
+
+      <View style={styles.actionRow}>
+        <PressableScale
+          style={styles.actionBtn}
+          onPress={() => navigationRef.navigate('Compare', { initialTickers: [symbol] })}
+        >
+          <Ionicons name="git-compare-outline" size={18} color={colors.accentGreen} />
+          <Text style={styles.actionBtnText}>Compare</Text>
+        </PressableScale>
+        <PressableScale
+          style={styles.actionBtn}
+          onPress={() =>
+            navigationRef.navigate('Thesis', {
+              ticker: symbol,
+              companyName: profile.company_name,
+            })
+          }
+        >
+          <Ionicons
+            name={hasThesis ? 'bookmark' : 'bookmark-outline'}
+            size={18}
+            color={hasThesis ? colors.accentAmber : colors.accentGreen}
+          />
+          <Text style={styles.actionBtnText}>My Thesis</Text>
+        </PressableScale>
+      </View>
 
       {profile.is_foreign_filer ? (
         <View style={styles.foreignBanner}>
@@ -709,11 +742,17 @@ function Card({
 
 const styles = StyleSheet.create({
   bookmarkBtn: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
+  },
+  bookmarkIconWrap: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.base },
   centered: {
@@ -791,6 +830,25 @@ const styles = StyleSheet.create({
   listItem: { fontSize: 14, marginBottom: 8, color: colors.textSecondary, lineHeight: 20 },
   alertTouchable: { marginBottom: 4 },
   muted: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  actionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+  },
+  actionBtnText: { color: colors.textPrimary, fontWeight: '700', fontSize: 15 },
   briefBtn: {
     backgroundColor: colors.accentGreen,
     padding: spacing.base,

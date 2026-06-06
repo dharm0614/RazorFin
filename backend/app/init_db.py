@@ -490,6 +490,22 @@ async def ensure_schema_updates() -> None:
         )
         """,
         "CREATE INDEX IF NOT EXISTS ix_chat_messages_session_id ON chat_messages (session_id)",
+        """
+        CREATE TABLE IF NOT EXISTS investment_theses (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            ticker VARCHAR(20) NOT NULL,
+            why_own TEXT,
+            price_target DECIMAL(10,2),
+            key_assumptions JSONB DEFAULT '[]'::jsonb,
+            exit_conditions TEXT,
+            conviction_level INTEGER DEFAULT 3 CHECK (conviction_level BETWEEN 1 AND 5),
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            updated_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE(user_id, ticker)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_investment_theses_user_ticker ON investment_theses (user_id, ticker)",
     ]
     async with engine.begin() as conn:
         for stmt in statements:

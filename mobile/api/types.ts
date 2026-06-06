@@ -69,6 +69,74 @@ export interface Holding {
   build_status: string | null;
   data_status?: string | null;
   change_summary?: string | null;
+  conviction_level?: number | null;
+}
+
+export interface CompanyComparisonEntry {
+  name: string;
+  sector: string | null;
+  market_cap: number | null;
+  current_price: number | null;
+  price_change: number | null;
+  financials: {
+    revenue?: number | null;
+    net_income?: number | null;
+    gross_margin?: number | null;
+    operating_margin?: number | null;
+    revenue_growth_yoy?: number | null;
+  };
+  valuation: {
+    pe_ratio?: number | null;
+    roe?: number | null;
+    roic?: number | null;
+    debt_to_equity?: number | null;
+  };
+  insider_activity: {
+    buys_90d: number;
+    sells_90d: number;
+    buy_value: number;
+    sell_value: number;
+    sentiment: 'bullish' | 'bearish' | 'neutral';
+  };
+  filing: {
+    last_filing_type: string | null;
+    last_filing_date: string | null;
+    has_material_changes: boolean;
+  };
+  earnings: {
+    avg_surprise_percent: number | null;
+    quarters_tracked: number;
+  };
+}
+
+export interface CompanyComparisonResponse {
+  tickers: string[];
+  comparison: Record<string, CompanyComparisonEntry>;
+  generated_at: string;
+}
+
+export interface CompareAIResponse {
+  answer: string;
+  comparison_data: CompanyComparisonResponse;
+}
+
+export interface InvestmentThesis {
+  exists: boolean;
+  ticker: string;
+  why_own?: string | null;
+  price_target?: number | null;
+  key_assumptions?: string[];
+  exit_conditions?: string | null;
+  conviction_level?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ThesisAnalyzeResponse {
+  analysis: string;
+  alignment: 'supports' | 'challenges' | 'neutral';
+  ticker: string;
+  changes_analyzed: number;
 }
 
 export interface FilingActivityItem {

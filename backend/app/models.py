@@ -14,8 +14,10 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -87,6 +89,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     notes: Mapped[list["Note"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    investment_theses: Mapped[list["InvestmentThesis"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     chat_sessions: Mapped[list["ChatSession"]] = relationship(
@@ -622,6 +627,38 @@ class Note(Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="notes")
+
+
+class InvestmentThesis(Base):
+    __tablename__ = "investment_theses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "ticker", name="uq_investment_theses_user_ticker"),
+        Index("ix_investment_theses_user_ticker", "user_id", "ticker"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    ticker: Mapped[str] = mapped_column(String(20), nullable=False)
+    why_own: Mapped[Optional[str]] = mapped_column(Text)
+    price_target: Mapped[Optional[float]] = mapped_column(Numeric(10, 2))
+    key_assumptions: Mapped[Optional[list]] = mapped_column(JSONB, default=list)
+    exit_conditions: Mapped[Optional[str]] = mapped_column(Text)
+    conviction_level: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    user: Mapped["User"] = relationship(back_populates="investment_theses")
 
 
 class ChatSession(Base):

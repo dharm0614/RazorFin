@@ -20,7 +20,15 @@ from backend.app.filing_activity import (
     alerts_for_filings,
     latest_filings_by_ticker,
 )
-from backend.app.models import Alert, Company, Holding, InsiderTransaction, Portfolio, User
+from backend.app.models import (
+    Alert,
+    Company,
+    Holding,
+    InsiderTransaction,
+    InvestmentThesis,
+    Portfolio,
+    User,
+)
 from backend.workers.polling.on_demand_fetch import (
     apply_fetch_timeouts,
     count_filings_for_ticker,
@@ -56,6 +64,7 @@ class HoldingResponse(BaseModel):
     build_status: Optional[str]
     data_status: Optional[str]
     change_summary: Optional[str] = None
+    conviction_level: Optional[int] = None
 
 
 class PortfolioPulseResponse(BaseModel):
@@ -221,6 +230,7 @@ async def get_portfolio_holdings(
                 change_summary=(
                     (alert.change_summary or alert.summary) if alert else None
                 ),
+                conviction_level=thesis_map.get(holding.ticker.upper()),
             )
         )
     return responses

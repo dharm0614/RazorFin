@@ -22,6 +22,7 @@ export interface CompanyCardData {
   build_status?: string | null;
   data_status?: string | null;
   change_summary?: string | null;
+  conviction_level?: number | null;
 }
 
 interface Props {
@@ -99,6 +100,21 @@ export function CompanyCard({
               <Text style={styles.name} numberOfLines={1}>
                 {item.company_name ?? '—'}
               </Text>
+              {item.conviction_level && item.conviction_level > 0 ? (
+                <View style={styles.convictionRow}>
+                  {[1, 2, 3, 4, 5].map((level) => (
+                    <View
+                      key={level}
+                      style={[
+                        styles.convictionDot,
+                        level <= item.conviction_level!
+                          ? styles.convictionDotFilled
+                          : styles.convictionDotEmpty,
+                      ]}
+                    />
+                  ))}
+                </View>
+              ) : null}
             </View>
             <View style={styles.priceCol}>
               {watchlistMode ? null : isLoading ? (
@@ -204,6 +220,22 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  convictionRow: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 6,
+  },
+  convictionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  convictionDotFilled: {
+    backgroundColor: colors.accentAmber,
+  },
+  convictionDotEmpty: {
+    backgroundColor: colors.border,
   },
   priceCol: {
     alignItems: 'flex-end',

@@ -19,7 +19,9 @@ import { useIAPBootstrap } from '../hooks/useIAPBootstrap';
 import { ChatHubScreen } from '../screens/ChatHubScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CompanyProfileScreen } from '../screens/CompanyProfileScreen';
+import { CompareScreen } from '../screens/CompareScreen';
 import { EarningsBriefScreen } from '../screens/EarningsBriefScreen';
+import { ThesisScreen } from '../screens/ThesisScreen';
 import { EarningsCalendarScreen } from '../screens/EarningsCalendarScreen';
 import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -126,7 +128,7 @@ function HomeNavigator() {
       <HomeStack.Screen
         name="TranscriptDetail"
         component={TranscriptDetailScreen}
-        options={{ title: 'Earnings Call', headerBackTitle: 'Home' }}
+        options={{ headerShown: false, title: 'Earnings Call' }}
       />
     </HomeStack.Navigator>
   );
@@ -151,6 +153,11 @@ function AlertsNavigator() {
         name="Chat"
         component={ChatScreen}
         options={{ title: 'Ask AI', headerShown: false }}
+      />
+      <AlertsStack.Screen
+        name="TranscriptDetail"
+        component={TranscriptDetailScreen}
+        options={{ title: 'Earnings Call', headerBackTitle: 'Back' }}
       />
     </AlertsStack.Navigator>
   );
@@ -187,6 +194,11 @@ function SearchNavigator() {
         name="Chat"
         component={ChatScreen}
         options={{ title: 'Ask AI', headerShown: false }}
+      />
+      <SearchStack.Screen
+        name="TranscriptDetail"
+        component={TranscriptDetailScreen}
+        options={{ headerShown: false, title: 'Earnings Call' }}
       />
     </SearchStack.Navigator>
   );
@@ -386,6 +398,16 @@ function AuthenticatedNavigator() {
             headerShown: false,
             title: 'Ask AI',
           }}
+        />
+        <RootStack.Screen
+          name="Compare"
+          component={CompareScreen}
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+        <RootStack.Screen
+          name="Thesis"
+          component={ThesisScreen}
+          options={{ presentation: 'modal', headerShown: false }}
         />
       </RootStack.Navigator>
     </TrialProvider>

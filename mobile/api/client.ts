@@ -11,8 +11,12 @@ import type {
   AlertListResponse,
   AuthTokenResponse,
   ChatQueryResponse,
+  CompanyComparisonResponse,
   CompanyProfile,
   CompanySearchResult,
+  CompareAIResponse,
+  InvestmentThesis,
+  ThesisAnalyzeResponse,
   EarningsBrief,
   EarningsCalendarItem,
   FilingDetail,
@@ -592,6 +596,61 @@ export const companies = {
       `/companies/${ticker}/decision-support`,
       {},
       { timeout: 120000 }
+    );
+    return data;
+  },
+
+  async compare(tickers: string[]): Promise<CompanyComparisonResponse> {
+    const { data } = await api.get<CompanyComparisonResponse>('/companies/compare', {
+      params: { tickers: tickers.join(',') },
+      timeout: 30000,
+    });
+    return data;
+  },
+
+  async compareAI(tickers: string[], question: string): Promise<CompareAIResponse> {
+    const { data } = await api.post<CompareAIResponse>(
+      '/companies/compare/ai',
+      { tickers, question },
+      { timeout: 90000 }
+    );
+    return data;
+  },
+};
+
+export const thesis = {
+  async get(ticker: string): Promise<InvestmentThesis> {
+    const { data } = await api.get<InvestmentThesis>(`/thesis/${ticker}`);
+    return data;
+  },
+
+  async save(
+    ticker: string,
+    payload: {
+      why_own?: string | null;
+      price_target?: number | null;
+      key_assumptions?: string[];
+      exit_conditions?: string | null;
+      conviction_level?: number;
+    }
+  ): Promise<{ success: boolean; ticker: string }> {
+    const { data } = await api.post<{ success: boolean; ticker: string }>(
+      `/thesis/${ticker}`,
+      payload
+    );
+    return data;
+  },
+
+  async remove(ticker: string): Promise<{ success: boolean }> {
+    const { data } = await api.delete<{ success: boolean }>(`/thesis/${ticker}`);
+    return data;
+  },
+
+  async analyze(ticker: string): Promise<ThesisAnalyzeResponse> {
+    const { data } = await api.post<ThesisAnalyzeResponse>(
+      `/thesis/${ticker}/analyze`,
+      {},
+      { timeout: 90000 }
     );
     return data;
   },

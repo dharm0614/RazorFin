@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -14,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { companies, portfolio } from '../api/client';
+import { navigationRef } from '../navigation/navigationRef';
 import type { CompanySearchResult, Holding } from '../api/types';
 import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
 import { colors, radius, spacing, typography } from '../constants/theme';
@@ -28,6 +31,7 @@ type Props = NativeStackScreenProps<SearchStackParamList, 'SearchMain'>;
 
 export function SearchScreen({ navigation }: Props) {
   const { requireTrial } = useTrial();
+  const searchInputRef = useRef<TextInput>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CompanySearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -125,21 +129,29 @@ export function SearchScreen({ navigation }: Props) {
     }
   };
 
+  const dismissKeyboard = useCallback(() => {
+    searchInputRef.current?.blur();
+    Keyboard.dismiss();
+  }, []);
+
   const renderItem = ({ item }: { item: CompanySearchResult }) => {
     const ticker = item.ticker.toUpperCase();
     const isInPortfolio = portfolioTickers.has(ticker);
     const isAdding = addingTicker === ticker;
 
+    const openProfile = () => {
+      dismissKeyboard();
+      navigation.navigate('CompanyProfile', {
+        ticker: item.ticker,
+        fromScreen: 'search',
+      });
+    };
+
     return (
       <View style={styles.row}>
         <PressableScale
           style={styles.rowMain}
-          onPress={() =>
-            navigation.navigate('CompanyProfile', {
-              ticker: item.ticker,
-              fromScreen: 'search',
-            })
-          }
+          onPress={openProfile}
         >
           <Text style={styles.ticker}>{item.ticker}</Text>
           <Text style={styles.name} numberOfLines={2}>
@@ -147,6 +159,16 @@ export function SearchScreen({ navigation }: Props) {
           </Text>
         </PressableScale>
         <View style={styles.actions}>
+          <TouchableOpacity
+            onPress={() => {
+              dismissKeyboard();
+              navigationRef.navigate('Compare', { initialTickers: [ticker] });
+            }}
+            activeOpacity={0.75}
+            style={styles.compareBtn}
+          >
+            <Ionicons name="git-compare-outline" size={18} color={colors.accentGreen} />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => !isInPortfolio && addToPortfolio(item)}
             disabled={isInPortfolio || isAdding}
@@ -166,15 +188,7 @@ export function SearchScreen({ navigation }: Props) {
               />
             )}
           </TouchableOpacity>
-          <PressableScale
-            style={styles.viewBtn}
-            onPress={() =>
-              navigation.navigate('CompanyProfile', {
-                ticker: item.ticker,
-                fromScreen: 'search',
-              })
-            }
-          >
+          <PressableScale style={styles.viewBtn} onPress={openProfile}>
             <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
           </PressableScale>
         </View>
@@ -186,10 +200,11 @@ export function SearchScreen({ navigation }: Props) {
   const showEmpty = trimmed.length > 0 && !searching && results.length === 0;
 
   return (
-    <View style={styles.container}>
+    <Pressable style={styles.container} onPress={dismissKeyboard}>
       <View style={styles.searchWrap}>
         <Ionicons name="search" size={20} color={colors.textSecondary} style={styles.searchIcon} />
         <TextInput
+          ref={searchInputRef}
           style={styles.search}
           placeholder="Search ticker or company"
           placeholderTextColor={DARK_PLACEHOLDER}
@@ -216,10 +231,12 @@ export function SearchScreen({ navigation }: Props) {
           extraData={portfolioTickers}
           renderItem={renderItem}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onScrollBeginDrag={dismissKeyboard}
           contentContainerStyle={styles.listContent}
         />
       )}
-    </View>
+    </Pressable>
   );
 }
 
@@ -266,6 +283,16 @@ const styles = StyleSheet.create({
   ticker: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   name: { color: colors.textSecondary, marginTop: 4, fontSize: 14 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  compareBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.inputBackground,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   portfolioBtn: {
     width: 32,
     height: 32,

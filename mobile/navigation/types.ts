@@ -34,6 +34,7 @@ export type AlertsStackParamList = {
   CompanyProfile: CompanyProfileParams;
   FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
+  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
 };
 
 export type SearchStackParamList = {
@@ -42,6 +43,7 @@ export type SearchStackParamList = {
   AlertDetail: { alertId: string; ticker?: string };
   FilingDetail: { ticker?: string; filingId: string; highlight?: string };
   Chat: ChatScreenParams;
+  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
 };
 
 export type ChatStackParamList = {
@@ -73,4 +75,6 @@ export type RootStackParamList = {
   EarningsCalendar: undefined;
   EarningsBrief: { ticker: string };
   ContextChat: ChatScreenParams;
+  Compare: { initialTickers?: string[] } | undefined;
+  Thesis: { ticker: string; companyName?: string | null };
 };
