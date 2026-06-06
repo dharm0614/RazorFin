@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import desc, func, select
@@ -14,18 +14,13 @@ from backend.app.models import Alert, Chunk, Company, Filing, Holding, Portfolio
 from backend.services.analytics import schedule_log_alert_event
 from backend.workers.alerts.delta import compare_filings
 from backend.workers.alerts.materiality import filter_material_changes
+from backend.workers.alerts.summaries import (
+    generate_alert_explanation,
+    generate_alert_summary,
+)
 from backend.services.push_notifications import send_push_notification
 
 logger = logging.getLogger(__name__)
-
-
-def _one_line_summary(text: Optional[str]) -> Optional[str]:
-    if not text:
-        return None
-    line = text.strip().split("\n")[0].strip()
-    if len(line) > 200:
-        return line[:197] + "..."
-    return line
 
 
 async def _previous_filing_id(
@@ -166,10 +161,27 @@ async def process_new_filing_alert(
 
     for change in material_changes:
         section_name = change.get("section_name") or "General"
+        change_description = (
+            change.get("explanation")
+            or f"{change.get('change_type', 'modified')} in {section_name}"
+        )
         chunk_ids = await _chunk_ids_for_section(new_filing_id, section_name)
         if change.get("change_type") == "modified" and prev_id:
             old_ids = await _chunk_ids_for_section(prev_id, section_name)
             chunk_ids = list(dict.fromkeys(chunk_ids + old_ids))
+
+        push_summary = await generate_alert_summary(
+            ticker, change_description, filing_type
+        )
+        detail_explanation = await generate_alert_explanation(
+            ticker=ticker,
+            filing_type=filing_type,
+            section_name=section_name,
+            change_type=change.get("change_type") or "modified",
+            old_text=change.get("old_text") or "",
+            new_text=change.get("new_text") or "",
+            change_description=change_description,
+        )
 
         for user_id in user_ids:
             async with AsyncSessionLocal() as session:
@@ -178,11 +190,11 @@ async def process_new_filing_alert(
                     ticker=ticker,
                     filing_id=new_filing_id,
                     alert_type=change.get("change_type"),
-                    summary=change.get("explanation"),
-                    change_summary=_one_line_summary(change.get("explanation")),
+                    summary=detail_explanation,
+                    change_summary=push_summary,
                     old_text=change.get("old_text"),
                     new_text=change.get("new_text"),
-                    chunk_ids={"ids": chunk_ids},
+                    chunk_ids={"ids": chunk_ids, "section_name": section_name},
                     delivered_at=datetime.now(timezone.utc),
                     read_status="unread",
                     material_changes_detected=True,
@@ -195,13 +207,13 @@ async def process_new_filing_alert(
             alerts_created += 1
             push_result = await send_push_notification(
                 user_id=user_id,
-                title=f"{ticker} — {filing_type}",
-                body="Material changes detected. Tap to view.",
+                title=f"{ticker} — {filing_type} Change",
+                body=push_summary,
                 data={
-                    "alert_id": str(alert_id),
-                    "ticker": ticker,
-                    "filing_type": filing_type,
                     "type": "filing_alert",
+                    "ticker": ticker,
+                    "alert_id": str(alert_id),
+                    "filing_type": filing_type,
                 },
             )
             pushes_sent += push_result.get("sent", 0)

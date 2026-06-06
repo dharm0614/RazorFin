@@ -201,7 +201,7 @@ async def get_portfolio_holdings(
         company = companies.get(holding.ticker.upper())
         latest = latest_filings.get(holding.ticker.upper())
         alert = alert_map.get(latest.id) if latest else None
-        has_changes = alert is not None
+        has_changes = alert is not None and alert.material_changes_detected
         responses.append(
             HoldingResponse(
                 ticker=holding.ticker,
@@ -241,7 +241,9 @@ async def portfolio_pulse(
         for h in holdings
         if h.last_filing_date and h.last_filing_date >= recent_cutoff
     )
-    material_changes = sum(1 for h in holdings if h.material_changes_detected)
+    material_changes = sum(
+        1 for h in holdings if h.material_changes_detected and h.unread_changes
+    )
 
     tickers = [h.ticker for h in holdings]
     upcoming = 0

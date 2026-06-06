@@ -18,8 +18,8 @@ export function PortfolioPulseCard({ pulse, onPressChanges, onPressEarnings }: P
 
   const hasChanges = material_changes > 0;
   const statusLine = hasChanges
-    ? `${material_changes} ${material_changes === 1 ? 'company needs' : 'companies need'} attention`
-    : 'All clear';
+    ? `${material_changes} unread ${material_changes === 1 ? 'change needs' : 'changes need'} your attention`
+    : 'All clear — no unread material changes';
 
   return (
     <View style={[styles.outer, hasChanges && styles.outerGlow]}>
@@ -29,6 +29,18 @@ export function PortfolioPulseCard({ pulse, onPressChanges, onPressEarnings }: P
         end={{ x: 1, y: 1 }}
         style={styles.gradient}
       >
+        {hasChanges ? (
+          <PressableScale
+            style={styles.alertHero}
+            onPress={onPressChanges}
+            disabled={!onPressChanges}
+          >
+            <Text style={styles.alertHeroNumber}>{material_changes}</Text>
+            <Text style={styles.alertHeroLabel}>material changes</Text>
+            <Text style={styles.alertHeroHint}>Tap to review what changed</Text>
+          </PressableScale>
+        ) : null}
+
         <Text style={styles.companiesCount}>
           {total_companies} {total_companies === 1 ? 'company' : 'companies'} monitored
         </Text>
@@ -46,7 +58,8 @@ export function PortfolioPulseCard({ pulse, onPressChanges, onPressEarnings }: P
             <Stat
               label="Material changes"
               value={material_changes}
-              valueColor={hasChanges ? colors.accentAmber : colors.accentGreen}
+              valueColor={hasChanges ? colors.accentAmber : colors.textTertiary}
+              emphasize={hasChanges}
             />
           </PressableScale>
           <PressableScale
@@ -70,15 +83,19 @@ function Stat({
   label,
   value,
   valueColor,
+  emphasize = false,
 }: {
   label: string;
   value: number;
   valueColor: string;
+  emphasize?: boolean;
 }) {
   return (
     <View style={styles.stat}>
-      <Text style={[styles.statValue, { color: valueColor }]}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={[styles.statValue, emphasize && styles.statValueEmphasis, { color: valueColor }]}>
+        {value}
+      </Text>
+      <Text style={[styles.statLabel, emphasize && styles.statLabelEmphasis]}>{label}</Text>
     </View>
   );
 }
@@ -93,10 +110,39 @@ const styles = StyleSheet.create({
   },
   outerGlow: {
     ...shadows.glowAmber,
-    borderColor: 'rgba(255, 184, 0, 0.25)',
+    borderColor: 'rgba(255, 184, 0, 0.35)',
   },
   gradient: {
     padding: spacing.lg,
+  },
+  alertHero: {
+    alignItems: 'center',
+    marginBottom: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255, 184, 0, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 184, 0, 0.25)',
+  },
+  alertHeroNumber: {
+    fontSize: 52,
+    fontWeight: '800',
+    color: colors.accentAmber,
+    letterSpacing: -1,
+    lineHeight: 56,
+  },
+  alertHeroLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.accentAmber,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+    marginTop: 2,
+  },
+  alertHeroHint: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: 6,
   },
   companiesCount: {
     fontSize: 20,
@@ -113,6 +159,7 @@ const styles = StyleSheet.create({
   },
   statusAttention: {
     color: colors.accentAmber,
+    fontWeight: '600',
   },
   statsRow: {
     flexDirection: 'row',
@@ -128,11 +175,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.5,
   },
+  statValueEmphasis: {
+    fontSize: 36,
+    fontWeight: '800',
+  },
   statLabel: {
     ...typography.micro,
     color: colors.textSecondary,
     marginTop: 4,
     textAlign: 'center',
     fontWeight: '400',
+  },
+  statLabelEmphasis: {
+    color: colors.accentAmber,
+    fontWeight: '600',
   },
 });

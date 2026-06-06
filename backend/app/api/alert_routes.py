@@ -56,11 +56,15 @@ class ReceiptItem(BaseModel):
 class AlertDetailResponse(BaseModel):
     id: UUID
     ticker: Optional[str]
+    company_name: Optional[str] = None
     filing_type: Optional[str]
+    section_name: Optional[str] = None
     alert_type: Optional[str]
     summary: Optional[str]
+    change_summary: Optional[str] = None
     old_text: Optional[str]
     new_text: Optional[str]
+    filed_at: Optional[datetime] = None
     delivered_at: Optional[datetime]
     opened_at: Optional[datetime]
     receipts: list[ReceiptItem]
@@ -177,9 +181,24 @@ async def get_alert(
     await db.commit()
 
     filing_type: Optional[str] = None
+    filed_at: Optional[datetime] = None
+    company_name: Optional[str] = None
     if alert.filing_id:
         filing = await db.get(Filing, alert.filing_id)
-        filing_type = filing.filing_type if filing else None
+        if filing:
+            filing_type = filing.filing_type
+            filed_at = filing.filed_at
+
+    if alert.ticker:
+        company = await db.scalar(
+            select(Company).where(Company.ticker == alert.ticker.upper())
+        )
+        if company:
+            company_name = company.company_name
+
+    section_name: Optional[str] = None
+    if isinstance(alert.chunk_ids, dict):
+        section_name = alert.chunk_ids.get("section_name")
 
     receipts: list[ReceiptItem] = []
     chunk_ids: list[UUID] = []
@@ -208,14 +227,21 @@ async def get_alert(
 
     diff_ops = word_level_diff(alert.old_text or "", alert.new_text or "")
 
+    if not section_name and receipts:
+        section_name = receipts[0].section_name
+
     return AlertDetailResponse(
         id=alert.id,
         ticker=alert.ticker,
+        company_name=company_name,
         filing_type=filing_type,
+        section_name=section_name,
         alert_type=alert.alert_type,
         summary=alert.summary,
+        change_summary=alert.change_summary,
         old_text=alert.old_text,
         new_text=alert.new_text,
+        filed_at=filed_at,
         delivered_at=alert.delivered_at,
         opened_at=alert.opened_at,
         receipts=receipts,

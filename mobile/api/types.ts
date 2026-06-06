@@ -170,11 +170,15 @@ export interface FilingContent {
 export interface AlertDetail {
   id: string;
   ticker: string | null;
+  company_name?: string | null;
   filing_type: string | null;
+  section_name?: string | null;
   alert_type: string | null;
   summary: string | null;
+  change_summary?: string | null;
   old_text: string | null;
   new_text: string | null;
+  filed_at?: string | null;
   delivered_at: string | null;
   opened_at: string | null;
   receipts: Receipt[];
