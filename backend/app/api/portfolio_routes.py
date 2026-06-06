@@ -205,6 +205,14 @@ async def get_portfolio_holdings(
     filing_ids = [f.id for f in latest_filings.values()]
     alert_map = await alerts_for_filings(db, user.id, filing_ids)
 
+    thesis_result = await db.execute(
+        select(InvestmentThesis.ticker, InvestmentThesis.conviction_level).where(
+            InvestmentThesis.user_id == user.id,
+            InvestmentThesis.ticker.in_(tickers),
+        )
+    )
+    thesis_map = {row[0].upper(): row[1] for row in thesis_result.all()}
+
     responses: list[HoldingResponse] = []
     for holding in holdings:
         company = companies.get(holding.ticker.upper())
