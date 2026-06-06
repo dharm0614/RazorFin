@@ -8,6 +8,7 @@ export const BYPASS_EMAILS = [
 
 export const EMAIL_VERIFIED_DEEP_LINK = 'razorfin://email-verified';
 export const RESET_PASSWORD_DEEP_LINK_PREFIX = 'razorfin://reset-password';
+export const LOGIN_DEEP_LINK = 'razorfin://login';
 
 function normalizedEmail(email: string | null | undefined): string {
   return (email ?? '').trim().toLowerCase();

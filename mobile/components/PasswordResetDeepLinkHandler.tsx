@@ -2,17 +2,33 @@ import { useEffect } from 'react';
 import { Linking } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
-import { navigateToResetPassword } from '../navigation/navigationRef';
+import { navigateToLogin, navigateToResetPassword } from '../navigation/navigationRef';
+import { LOGIN_DEEP_LINK } from '../utils/reviewer';
 import { isPasswordResetDeepLink, parsePasswordResetToken } from '../utils/passwordResetDeepLink';
 
+function isLoginDeepLink(url: string): boolean {
+  const trimmed = url.trim().toLowerCase();
+  return trimmed === LOGIN_DEEP_LINK.toLowerCase() || trimmed.startsWith(`${LOGIN_DEEP_LINK.toLowerCase()}?`);
+}
+
 /**
- * Opens ResetPassword when the user taps the reset link in email (via Safari landing page).
+ * Opens Login or ResetPassword when the user returns from password reset in the browser.
  */
 export function PasswordResetDeepLinkHandler() {
   const { logout } = useAuth();
 
   useEffect(() => {
     const handleUrl = (url: string) => {
+      if (isLoginDeepLink(url)) {
+        void (async () => {
+          await logout();
+          requestAnimationFrame(() => {
+            navigateToLogin();
+          });
+        })();
+        return;
+      }
+
       if (!isPasswordResetDeepLink(url)) {
         return;
       }

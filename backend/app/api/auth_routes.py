@@ -6,14 +6,13 @@ import logging
 import secrets
 import string
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote
 from typing import Optional
 from uuid import UUID
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -27,8 +26,6 @@ from backend.app.auth import (
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
 from backend.app.email_service import (
-    password_reset_error_page,
-    password_reset_success_page,
     send_password_reset_email,
     send_verification_email,
     send_welcome_email,
@@ -37,9 +34,9 @@ from backend.app.email_service import (
 )
 from backend.app.api.portfolio_routes import seed_starter_portfolio_for_user
 from backend.app.models import Credit, DeviceToken, Portfolio, Subscription, User
+from backend.app.password_reset_pages import get_reset_password_html
 from backend.app.reviewer import (
     APP_DEEP_LINK_EMAIL_VERIFIED,
-    APP_DEEP_LINK_RESET_PASSWORD,
     is_bypass_user,
     is_bypass_verification_email,
 )
@@ -72,7 +69,16 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=10, max_length=256)
-    password: str = Field(min_length=8, max_length=128)
+    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+    new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def resolve_password(self) -> "ResetPasswordRequest":
+        resolved = self.new_password or self.password
+        if not resolved or len(resolved) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        self.password = resolved
+        return self
 
 
 class AuthResponse(BaseModel):
@@ -270,6 +276,7 @@ async def forgot_password(
             await db.commit()
             send_password_reset_email(
                 to_email=user.email,
+                first_name=user.first_name or "there",
                 token=token,
                 public_base_url=_public_base_url(request),
             )
@@ -309,33 +316,9 @@ async def reset_password(
 
 
 @router.get("/reset-password")
-async def reset_password_landing(
-    token: str = Query(..., min_length=10),
-    db: AsyncSession = Depends(get_db),
-) -> HTMLResponse:
-    """Safari landing page after the user taps the reset link in email."""
-    user = await db.scalar(select(User).where(User.reset_token == token))
-    if user is None:
-        return HTMLResponse(
-            content=password_reset_error_page(
-                message="Invalid or expired reset link.",
-            ),
-            status_code=400,
-        )
-    expires = user.reset_token_expires
-    if expires is None or expires < datetime.now(timezone.utc):
-        return HTMLResponse(
-            content=password_reset_error_page(
-                message="This reset link has expired. Request a new one from the app.",
-            ),
-            status_code=400,
-        )
-
-    deep_link = f"{APP_DEEP_LINK_RESET_PASSWORD}?token={quote(token, safe='')}"
-    return HTMLResponse(
-        content=password_reset_success_page(deep_link=deep_link),
-        status_code=200,
-    )
+async def reset_password_page(token: str = Query(..., min_length=10)) -> HTMLResponse:
+    """In-browser password reset form (opened from the email link)."""
+    return HTMLResponse(content=get_reset_password_html(token))
 
 
 @router.post("/login", response_model=AuthResponse)
