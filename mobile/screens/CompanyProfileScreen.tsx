@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,6 +17,7 @@ import { companies, portfolio, thesis, watchlist as watchlistApi } from '../api/
 import { navigationRef } from '../navigation/navigationRef';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
+import { FeatureTooltip } from '../components/FeatureTooltip';
 import { useToast } from '../components/ui/Toast';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -54,6 +56,9 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   const [inPortfolio, setInPortfolio] = useState(false);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+  const [hasThesis, setHasThesis] = useState(false);
+  const [profileVisitCount, setProfileVisitCount] = useState(0);
+  const [showThesisTooltip, setShowThesisTooltip] = useState(false);
   const { show, Toast } = useToast();
   const { prices } = useLiveStockPrices([ticker]);
   const stock = prices[ticker.toUpperCase()];
@@ -105,6 +110,24 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   useEffect(() => {
     void thesis.get(symbol).then((data) => setHasThesis(data.exists)).catch(() => setHasThesis(false));
   }, [symbol]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const visits = await AsyncStorage.getItem('company_profile_visits');
+        const count = visits ? parseInt(visits, 10) + 1 : 1;
+        await AsyncStorage.setItem('company_profile_visits', String(count));
+        setProfileVisitCount(count);
+
+        const thesisSeen = await AsyncStorage.getItem('tooltip_thesis_seen');
+        if (count >= 2 && !thesisSeen) {
+          setShowThesisTooltip(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    })();
+  }, []);
 
   const handleBookmarkToggle = useCallback(() => {
     if (isBookmarked) {
@@ -306,29 +329,50 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
       />
 
       <View style={styles.actionRow}>
-        <PressableScale
-          style={styles.actionBtn}
-          onPress={() => navigationRef.navigate('Compare', { initialTickers: [symbol] })}
-        >
-          <Ionicons name="git-compare-outline" size={18} color={colors.accentGreen} />
-          <Text style={styles.actionBtnText}>Compare</Text>
-        </PressableScale>
-        <PressableScale
-          style={styles.actionBtn}
-          onPress={() =>
-            navigationRef.navigate('Thesis', {
-              ticker: symbol,
-              companyName: profile.company_name,
-            })
-          }
-        >
-          <Ionicons
-            name={hasThesis ? 'bookmark' : 'bookmark-outline'}
-            size={18}
-            color={hasThesis ? colors.accentAmber : colors.accentGreen}
-          />
-          <Text style={styles.actionBtnText}>My Thesis</Text>
-        </PressableScale>
+        <View style={styles.actionCol}>
+          <PressableScale
+            style={styles.actionBtn}
+            onPress={() => navigationRef.navigate('Compare', { initialTickers: [symbol] })}
+          >
+            <Ionicons name="git-compare-outline" size={18} color={colors.accentGreen} />
+            <Text style={styles.actionBtnText}>Compare</Text>
+          </PressableScale>
+          {profileVisitCount === 1 ? (
+            <FeatureTooltip
+              storageKey="tooltip_compare_seen"
+              align="left"
+              title="New — Compare Companies"
+              description="Compare this company side by side with any other. See revenue growth, margins, valuation, and insider activity at a glance."
+            />
+          ) : null}
+        </View>
+        <View style={styles.actionCol}>
+          <PressableScale
+            style={styles.actionBtn}
+            onPress={() =>
+              navigationRef.navigate('Thesis', {
+                ticker: symbol,
+                companyName: profile.company_name,
+              })
+            }
+          >
+            <Ionicons
+              name={hasThesis ? 'bookmark' : 'bookmark-outline'}
+              size={18}
+              color={hasThesis ? colors.accentAmber : colors.accentGreen}
+            />
+            <Text style={styles.actionBtnText}>My Thesis</Text>
+          </PressableScale>
+          {showThesisTooltip ? (
+            <FeatureTooltip
+              storageKey="tooltip_thesis_seen"
+              align="right"
+              title="New — My Investment Thesis"
+              description="Record why you own this stock, your price target, and key assumptions. RazorFin will alert you when filing changes challenge your thesis."
+              onDismiss={() => setShowThesisTooltip(false)}
+            />
+          ) : null}
+        </View>
       </View>
 
       {profile.is_foreign_filer ? (
@@ -835,9 +879,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.sm,
     marginBottom: spacing.sm,
+    alignItems: 'flex-start',
+  },
+  actionCol: {
+    flex: 1,
   },
   actionBtn: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
