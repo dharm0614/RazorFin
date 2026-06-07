@@ -26,7 +26,7 @@ import { AnimatedNumber } from '../components/ui/AnimatedNumber';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import { useTrial } from '../context/TrialContext';
 import type {
-  AlertsStackParamList,
+  WatchlistStackParamList,
   CompanyProfileFromScreen,
   HomeStackParamList,
   SearchStackParamList,
@@ -35,14 +35,14 @@ import { formatFilingSubtext } from '../utils/filingActivity';
 
 const BACK_LABELS: Record<CompanyProfileFromScreen, string> = {
   home: 'Home',
-  alerts: 'Alerts',
+  watchlist: 'Watchlist',
   search: 'Search',
   chat: 'Chat',
 };
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'CompanyProfile'>
-  | NativeStackScreenProps<AlertsStackParamList, 'CompanyProfile'>
+  | NativeStackScreenProps<WatchlistStackParamList, 'CompanyProfile'>
   | NativeStackScreenProps<SearchStackParamList, 'CompanyProfile'>;
 
 export function CompanyProfileScreen({ route, navigation }: Props) {
@@ -355,7 +355,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
             }
           >
             <Ionicons
-              name={hasThesis ? 'bookmark' : 'bookmark-outline'}
+              name={hasThesis ? 'star' : 'star-outline'}
               size={18}
               color={hasThesis ? colors.accentAmber : colors.accentGreen}
             />

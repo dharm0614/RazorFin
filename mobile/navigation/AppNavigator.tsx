@@ -7,13 +7,12 @@ import { CustomTabBar } from '../components/ui/CustomTabBar';
 import { colors, screenTransition } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { TrialProvider } from '../context/TrialContext';
-import { useUnreadAlertCount } from '../hooks/useUnreadAlertCount';
 import { isOnboardingCompleted, setOnboardingCompleted } from '../utils/onboardingStorage';
 import { emitOnboardingCompleted, subscribeOnboardingCompleted } from '../utils/onboardingGate';
 import { isAppleReviewerEmail } from '../utils/reviewer';
 import { AlertDetailScreen } from '../screens/AlertDetailScreen';
 import { ArchiveScreen } from '../screens/ArchiveScreen';
-import { AlertsScreen } from '../screens/AlertsScreen';
+import { WatchlistScreen } from '../screens/WatchlistScreen';
 import { PlanSelectionScreen } from '../screens/PlanSelectionScreen';
 import { useIAPBootstrap } from '../hooks/useIAPBootstrap';
 import { ChatHubScreen } from '../screens/ChatHubScreen';
@@ -41,7 +40,7 @@ import { OnboardingNavigator } from './OnboardingNavigator';
 import { homeStackIndex } from './homeTabPress';
 import { navigationRef } from './navigationRef';
 import type {
-  AlertsStackParamList,
+  WatchlistStackParamList,
   AuthStackParamList,
   HomeStackParamList,
   MainTabParamList,
@@ -53,7 +52,7 @@ import type {
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
-const AlertsStack = createNativeStackNavigator<AlertsStackParamList>();
+const WatchlistStack = createNativeStackNavigator<WatchlistStackParamList>();
 const SearchStack = createNativeStackNavigator<SearchStackParamList>();
 const ChatStack = createNativeStackNavigator<ChatStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -75,7 +74,7 @@ const stackScreenOptions = {
   headerStyle: { backgroundColor: colors.background },
   headerTintColor: colors.accentGreen,
   headerTitleStyle: { fontWeight: '600' as const, color: colors.textPrimary },
-  /** iOS: chevron only — never show internal route names (e.g. AlertsMain). */
+  /** iOS: chevron only — never show internal route names (e.g. WatchlistMain). */
   headerBackTitleVisible: false,
   headerBackTitle: 'Back',
   headerBackButtonDisplayMode: 'minimal' as const,
@@ -134,32 +133,31 @@ function HomeNavigator() {
   );
 }
 
-function AlertsNavigator() {
+function WatchlistNavigator() {
   return (
-    <AlertsStack.Navigator screenOptions={stackScreenOptions}>
-      <AlertsStack.Screen
-        name="AlertsMain"
-        component={AlertsScreen}
-        options={{ headerShown: false, title: 'Alerts' }}
+    <WatchlistStack.Navigator screenOptions={stackScreenOptions}>
+      <WatchlistStack.Screen
+        name="WatchlistMain"
+        component={WatchlistScreen}
+        options={{ headerShown: false, title: 'Watchlist' }}
       />
-      <AlertsStack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ headerShown: false }} />
-      <AlertsStack.Screen
+      <WatchlistStack.Screen
         name="CompanyProfile"
         component={CompanyProfileScreen}
         options={{ title: 'Company', headerBackTitleVisible: false }}
       />
-      <AlertsStack.Screen name="FilingDetail" component={FilingDetailScreen} options={{ headerShown: false }} />
-      <AlertsStack.Screen
+      <WatchlistStack.Screen name="FilingDetail" component={FilingDetailScreen} options={{ headerShown: false }} />
+      <WatchlistStack.Screen
         name="Chat"
         component={ChatScreen}
         options={{ title: 'Ask AI', headerShown: false }}
       />
-      <AlertsStack.Screen
+      <WatchlistStack.Screen
         name="TranscriptDetail"
         component={TranscriptDetailScreen}
         options={{ title: 'Earnings Call', headerBackTitle: 'Back' }}
       />
-    </AlertsStack.Navigator>
+    </WatchlistStack.Navigator>
   );
 }
 
@@ -228,7 +226,6 @@ function ChatNavigator() {
 
 function MainTabsNavigator() {
   const initialRouteName = consumeOpenSearchOnMain() ? 'Search' : 'Home';
-  const unreadAlerts = useUnreadAlertCount();
 
   useEffect(() => {
     if (initialRouteName !== 'Home') return;
@@ -246,7 +243,7 @@ function MainTabsNavigator() {
   return (
     <Tab.Navigator
       initialRouteName={initialRouteName}
-      tabBar={(props) => <CustomTabBar {...props} unreadAlerts={unreadAlerts} />}
+      tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true }}
     >
       <Tab.Screen
@@ -268,7 +265,11 @@ function MainTabsNavigator() {
         })}
       />
       <Tab.Screen name="Search" component={SearchNavigator} options={{ title: 'Search' }} />
-      <Tab.Screen name="Alerts" component={AlertsNavigator} options={{ title: 'Alerts' }} />
+      <Tab.Screen
+        name="Watchlist"
+        component={WatchlistNavigator}
+        options={{ title: 'Watchlist', tabBarLabel: 'Watchlist' }}
+      />
       <Tab.Screen name="Chat" component={ChatNavigator} options={{ title: 'Chat', tabBarLabel: 'Chat' }} />
     </Tab.Navigator>
   );

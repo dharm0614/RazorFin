@@ -13,7 +13,9 @@ export function UserMessage({ content }: Props) {
   return (
     <View style={styles.row}>
       <View style={styles.bubble}>
-        <Text style={styles.text}>{content}</Text>
+        <Text style={styles.text} selectable>
+          {content}
+        </Text>
       </View>
     </View>
   );

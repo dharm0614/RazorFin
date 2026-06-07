@@ -18,7 +18,7 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, shadows, spacing, typography } from '../constants/theme';
 import { useTrial } from '../context/TrialContext';
 import type {
-  AlertsStackParamList,
+  WatchlistStackParamList,
   ChatStackParamList,
   HomeStackParamList,
   SearchStackParamList,
@@ -28,7 +28,7 @@ import { hapticMedium } from '../utils/haptics';
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'FilingDetail'>
-  | NativeStackScreenProps<AlertsStackParamList, 'FilingDetail'>
+  | NativeStackScreenProps<WatchlistStackParamList, 'FilingDetail'>
   | NativeStackScreenProps<SearchStackParamList, 'FilingDetail'>
   | NativeStackScreenProps<ChatStackParamList, 'FilingDetail'>;
 

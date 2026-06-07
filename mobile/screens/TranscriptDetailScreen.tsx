@@ -4,20 +4,68 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { companies } from '../api/client';
 import type { TranscriptDetail, TranscriptTurn } from '../api/types';
-import { COLORS } from '../config';
-import type { HomeStackParamList } from '../navigation/types';
+import { PressableScale } from '../components/ui/PressableScale';
+import { colors, radius, spacing, typography } from '../constants/theme';
+import { hapticMedium } from '../utils/haptics';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'TranscriptDetail'>;
+type TranscriptDetailParams = {
+  ticker: string;
+  transcriptId: string;
+  highlightSection?: string;
+};
+
+type Props = {
+  route: { params: TranscriptDetailParams };
+  navigation: {
+    goBack: () => void;
+    navigate: (screen: string, params: object) => void;
+  };
+};
+
 type Tab = 'prepared' | 'qa';
 
+function turnMatchesTab(sectionName: string | null | undefined, tab: Tab): boolean {
+  const s = (sectionName || '').toLowerCase().replace(/_/g, ' ');
+  if (tab === 'qa') {
+    return (
+      s === 'qa' ||
+      s.includes('q&a') ||
+      s.includes('qa section') ||
+      s.includes('question')
+    );
+  }
+  return s.includes('prepared') || s.includes('remark') || s === 'full transcript';
+}
+
+function turnsForTab(detail: TranscriptDetail, tab: Tab): TranscriptTurn[] {
+  const withText = detail.turns.filter(
+    (t) => turnMatchesTab(t.section_name, tab) && (t.text || '').trim().length > 0
+  );
+  if (withText.length > 0) return withText;
+
+  const fallback = tab === 'prepared' ? detail.prepared_remarks : detail.qa_section;
+  if (!fallback?.trim()) return [];
+
+  const section = tab === 'prepared' ? 'prepared_remarks' : 'qa_section';
+  return [
+    {
+      speaker_name: null,
+      speaker_title: null,
+      section_name: section,
+      text: fallback.trim(),
+    },
+  ];
+}
+
 export function TranscriptDetailScreen({ route, navigation }: Props) {
+  const insets = useSafeAreaInsets();
   const { ticker, transcriptId, highlightSection } = route.params;
   const [detail, setDetail] = useState<TranscriptDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,33 +85,34 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
     })();
   }, [ticker, transcriptId]);
 
-  const turns = useMemo(() => {
-    if (!detail) return [];
-    const section = tab === 'prepared' ? 'prepared_remarks' : 'qa_section';
-    const filtered = detail.turns.filter((t) => t.section_name === section);
-    if (filtered.length > 0) return filtered;
-    const fallback = tab === 'prepared' ? detail.prepared_remarks : detail.qa_section;
-    if (!fallback) return [];
-    return [{ speaker_name: null, speaker_title: null, section_name: section, text: fallback }];
-  }, [detail, tab]);
+  const turns = useMemo(
+    () => (detail ? turnsForTab(detail, tab) : []),
+    [detail, tab]
+  );
 
-  const openChat = (turn: TranscriptTurn) => {
-    const question = `Using this earnings call excerpt, what should investors take away?\n\n${turn.text.slice(0, 1500)}`;
-    navigation.navigate('Chat', { ticker, initialQuestion: question });
+  const openChat = (excerpt: string) => {
+    const trimmed = excerpt.trim().slice(0, 1500);
+    if (!trimmed) return;
+    void hapticMedium();
+    navigation.navigate('Chat', {
+      ticker,
+      contextType: 'company_profile',
+      initialQuestion: `Using this earnings call excerpt, what should investors take away?\n\n${trimmed}`,
+    });
   };
 
   if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+      <View style={[styles.centered, styles.flex]}>
+        <ActivityIndicator size="large" color={colors.accentGreen} />
       </View>
     );
   }
 
   if (!detail) {
     return (
-      <View style={styles.centered}>
-        <Text>Transcript not found</Text>
+      <View style={[styles.centered, styles.flex]}>
+        <Text style={styles.errorText}>Transcript not found</Text>
       </View>
     );
   }
@@ -76,75 +125,199 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
         : ticker;
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>{detail.company_name ?? ticker}</Text>
-      <Text style={styles.subheading}>{label} · {detail.call_type}</Text>
-
-      <View style={styles.tabs}>
-        <TouchableOpacity
-          style={[styles.tab, tab === 'prepared' && styles.tabActive]}
-          onPress={() => setTab('prepared')}
-        >
-          <Text style={[styles.tabText, tab === 'prepared' && styles.tabTextActive]}>
-            Prepared Remarks
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, tab === 'qa' && styles.tabActive]}
-          onPress={() => setTab('qa')}
-        >
-          <Text style={[styles.tabText, tab === 'qa' && styles.tabTextActive]}>Q&A</Text>
-        </TouchableOpacity>
+    <View style={styles.flex}>
+      <View style={[styles.navBar, { paddingTop: insets.top + spacing.xs }]}>
+        <PressableScale style={styles.navBtn} onPress={() => navigation.goBack()} enableHaptic>
+          <Ionicons name="chevron-back" size={24} color={colors.accentGreen} />
+        </PressableScale>
+        <Text style={styles.navTitle} numberOfLines={1}>
+          Earnings Call
+        </Text>
+        <View style={styles.navBtn} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
-        {turns.map((turn, i) => (
-          <TouchableOpacity
-            key={`${turn.speaker_name}-${i}`}
-            style={styles.turnCard}
-            onPress={() => openChat(turn)}
-            activeOpacity={0.9}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.summaryCard}>
+          <Text style={styles.companyName}>{detail.company_name ?? ticker}</Text>
+          <Text style={styles.subheading}>
+            {label} · {detail.call_type}
+          </Text>
+        </View>
+
+        <View style={styles.tabs}>
+          <PressableScale
+            style={[styles.tab, tab === 'prepared' && styles.tabActive]}
+            onPress={() => setTab('prepared')}
           >
-            {turn.speaker_name ? (
-              <Text style={styles.speaker}>{turn.speaker_name}</Text>
-            ) : null}
-            {turn.speaker_title ? (
-              <Text style={styles.speakerTitle}>{turn.speaker_title}</Text>
-            ) : null}
-            <Text style={styles.turnText}>{turn.text}</Text>
-            <Text style={styles.askAi}>Tap to ask AI about this passage</Text>
-          </TouchableOpacity>
-        ))}
+            <Text style={[styles.tabText, tab === 'prepared' && styles.tabTextActive]}>
+              Prepared Remarks
+            </Text>
+          </PressableScale>
+          <PressableScale
+            style={[styles.tab, tab === 'qa' && styles.tabActive]}
+            onPress={() => setTab('qa')}
+          >
+            <Text style={[styles.tabText, tab === 'qa' && styles.tabTextActive]}>Q&A</Text>
+          </PressableScale>
+        </View>
+
+        {turns.length === 0 ? (
+          <Text style={styles.emptyTab}>
+            No {tab === 'prepared' ? 'prepared remarks' : 'Q&A'} text for this call yet.
+          </Text>
+        ) : (
+          turns.map((turn, i) => (
+            <View key={`turn-${i}-${turn.section_name}`} style={styles.turnCard}>
+              {turn.speaker_name ? (
+                <Text style={styles.speaker}>{turn.speaker_name}</Text>
+              ) : null}
+              {turn.speaker_title ? (
+                <Text style={styles.speakerTitle}>{turn.speaker_title}</Text>
+              ) : null}
+              <Text style={styles.turnText} selectable>
+                {turn.text}
+              </Text>
+            </View>
+          ))
+        )}
+
+        {turns.length > 0 ? (
+          <PressableScale
+            style={styles.askAiBtn}
+            onPress={() => openChat(turns.map((t) => t.text).join('\n\n'))}
+            enableHaptic
+          >
+            <Text style={styles.askAiBtnText}>Ask AI about this section</Text>
+          </PressableScale>
+        ) : null}
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.gray100, padding: 16 },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  heading: { fontSize: 22, fontWeight: '800', color: COLORS.text },
-  subheading: { fontSize: 14, color: COLORS.gray600, marginBottom: 12 },
-  tabs: { flexDirection: 'row', marginBottom: 12, gap: 8 },
+  flex: { flex: 1, backgroundColor: colors.background },
+  centered: { justifyContent: 'center', alignItems: 'center' },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.sm,
+    paddingBottom: spacing.md,
+    backgroundColor: colors.background,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
+  },
+  navBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: spacing['2xl'] },
+  summaryCard: {
+    backgroundColor: colors.cardBackground,
+    marginHorizontal: spacing.base,
+    marginTop: spacing.base,
+    padding: spacing.base,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  companyName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginBottom: 4,
+  },
+  subheading: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  tabs: {
+    flexDirection: 'row',
+    marginHorizontal: spacing.base,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
   tab: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.white,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
     alignItems: 'center',
   },
-  tabActive: { backgroundColor: COLORS.splash },
-  tabText: { fontWeight: '600', color: COLORS.gray600 },
-  tabTextActive: { color: COLORS.white },
-  scroll: { paddingBottom: 32 },
-  turnCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
+  tabActive: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
   },
-  speaker: { fontSize: 16, fontWeight: '800', color: COLORS.splash },
-  speakerTitle: { fontSize: 13, color: COLORS.gray600, marginBottom: 8 },
-  turnText: { fontSize: 15, lineHeight: 22, color: COLORS.text },
-  askAi: { marginTop: 10, fontSize: 12, color: COLORS.primary, fontWeight: '600' },
+  tabText: {
+    fontWeight: '600',
+    color: colors.textSecondary,
+    fontSize: 14,
+  },
+  tabTextActive: { color: colors.white },
+  turnCard: {
+    marginHorizontal: spacing.base,
+    marginBottom: spacing.md,
+    padding: spacing.base,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardBackground,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  speaker: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.accentGreen,
+    marginBottom: 4,
+  },
+  speakerTitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
+  },
+  turnText: {
+    fontSize: 15,
+    lineHeight: 24,
+    color: colors.textPrimary,
+  },
+  emptyTab: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginHorizontal: spacing.base,
+    marginTop: spacing.xl,
+  },
+  askAiBtn: {
+    marginHorizontal: spacing.base,
+    marginTop: spacing.md,
+    backgroundColor: colors.primaryDark,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  askAiBtnText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
 });

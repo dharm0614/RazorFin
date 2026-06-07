@@ -12,6 +12,12 @@ const QUESTIONS: Record<string, string[]> = {
     'Are any insiders selling in my holdings?',
     'Which of my stocks looks most concerning?',
   ],
+  watchlist: [
+    'Should I consider buying NVDA based on recent filings?',
+    'How does NVDA compare to AMD on margins and growth?',
+    'What are the biggest risks in NVDA latest 10-K?',
+    'What did management say about guidance in the last earnings call?',
+  ],
   company_profile: [
     'What changed in the latest filing?',
     'What did management guide for next quarter?',

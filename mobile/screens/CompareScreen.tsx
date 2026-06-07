@@ -15,8 +15,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { companies, portfolio, watchlist } from '../api/client';
 import type { CompanyComparisonEntry, CompanyComparisonResponse } from '../api/types';
 import { PressableScale } from '../components/ui/PressableScale';
+import { useTrial } from '../context/TrialContext';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import type { ChatScreenParams } from '../navigation/chatParams';
 import type { RootStackParamList } from '../navigation/types';
+import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Compare'>;
 
@@ -171,6 +174,7 @@ function cellHighlight(
 
 export function CompareScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
+  const { requireTrial } = useTrial();
   const initial = route.params?.initialTickers ?? [];
   const [slots, setSlots] = useState<(string | null)[]>([
     initial[0]?.toUpperCase() ?? null,
@@ -183,8 +187,6 @@ export function CompareScreen({ navigation, route }: Props) {
   const [comparison, setComparison] = useState<CompanyComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [aiQuestion, setAiQuestion] = useState('');
-  const [aiAnswer, setAiAnswer] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
 
   const activeTickers = useMemo(
     () => slots.filter((s): s is string => Boolean(s)),
@@ -271,19 +273,48 @@ export function CompareScreen({ navigation, route }: Props) {
     setSuggestions((prev) => ({ ...prev, [index]: [] }));
   };
 
-  const askAI = async (question: string) => {
-    if (activeTickers.length < 2 || !question.trim()) return;
-    setAiLoading(true);
-    setAiAnswer('');
-    try {
-      const res = await companies.compareAI(activeTickers, question.trim());
-      setAiAnswer(res.answer);
-    } catch {
-      setAiAnswer('Could not generate a comparison answer. Please try again.');
-    } finally {
-      setAiLoading(false);
-    }
-  };
+  const buildCompareQuestion = useCallback(
+    (question: string) => `Comparing ${activeTickers.join(', ')}: ${question.trim()}`,
+    [activeTickers]
+  );
+
+  const openCompareChat = useCallback(
+    (question?: string) => {
+      if (activeTickers.length < 2) return;
+      void hapticMedium();
+
+      const trimmed = question?.trim();
+      const chatParams: ChatScreenParams = {
+        ticker: activeTickers[0],
+        filingLabel: `Compare ${activeTickers.join(' · ')}`,
+        contextType: 'general',
+        contextData: comparison
+          ? (JSON.parse(
+              JSON.stringify({
+                compare_tickers: activeTickers,
+                comparison: comparison.comparison,
+              })
+            ) as Record<string, unknown>)
+          : { compare_tickers: activeTickers },
+        presentationModal: true,
+        ...(trimmed
+          ? {
+              initialQuestion: buildCompareQuestion(trimmed),
+              autoSend: true,
+            }
+          : { autoFocus: true }),
+      };
+
+      if (
+        !requireTrial(() => {
+          navigation.navigate('ContextChat', chatParams);
+        })
+      ) {
+        return;
+      }
+    },
+    [activeTickers, buildCompareQuestion, comparison, navigation, requireTrial]
+  );
 
   const rows = comparison ? buildRows(activeTickers, comparison.comparison) : [];
 
@@ -371,7 +402,7 @@ export function CompareScreen({ navigation, route }: Props) {
         <Text style={styles.sectionLabel}>ASK AI</Text>
         <View style={styles.aiBox}>
           {SUGGESTED_QUESTIONS.map((q) => (
-            <TouchableOpacity key={q} style={styles.suggestChip} onPress={() => void askAI(q)}>
+            <TouchableOpacity key={q} style={styles.suggestChip} onPress={() => openCompareChat(q)}>
               <Text style={styles.suggestChipText}>{q}</Text>
             </TouchableOpacity>
           ))}
@@ -385,16 +416,11 @@ export function CompareScreen({ navigation, route }: Props) {
           />
           <TouchableOpacity
             style={[styles.aiBtn, activeTickers.length < 2 && styles.aiBtnDisabled]}
-            disabled={aiLoading || activeTickers.length < 2}
-            onPress={() => void askAI(aiQuestion)}
+            disabled={activeTickers.length < 2}
+            onPress={() => openCompareChat(aiQuestion || undefined)}
           >
-            {aiLoading ? (
-              <ActivityIndicator color={colors.background} />
-            ) : (
-              <Text style={styles.aiBtnText}>Ask AI</Text>
-            )}
+            <Text style={styles.aiBtnText}>Ask AI</Text>
           </TouchableOpacity>
-          {aiAnswer ? <Text style={styles.aiAnswer}>{aiAnswer}</Text> : null}
         </View>
       </ScrollView>
     </View>
@@ -512,15 +538,4 @@ const styles = StyleSheet.create({
   },
   aiBtnDisabled: { opacity: 0.5 },
   aiBtnText: { color: colors.background, fontWeight: '700', fontSize: 16 },
-  aiAnswer: {
-    ...typography.body,
-    color: colors.textPrimary,
-    lineHeight: 22,
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    backgroundColor: colors.cardBackground,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
 });

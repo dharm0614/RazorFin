@@ -150,7 +150,7 @@ async def add_to_watchlist(
         )
     )
     await db.commit()
-    await trigger_on_demand_fetch(ticker)
+    await trigger_on_demand_fetch([ticker], user.id)
     return WatchlistStatusResponse(ticker=ticker, on_watchlist=True)
 
 

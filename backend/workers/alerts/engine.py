@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import desc, func, select
 
 from backend.app.database import AsyncSessionLocal
-from backend.app.models import Alert, Chunk, Company, Filing, Holding, Portfolio, Watchlist
+from backend.app.models import Alert, Chunk, Company, Filing, Holding, Portfolio
 from backend.services.analytics import schedule_log_alert_event
 from backend.workers.alerts.delta import compare_filings
 from backend.workers.alerts.materiality import filter_material_changes
@@ -60,6 +60,7 @@ async def _days_before_earnings(ticker: str) -> Optional[int]:
 
 
 async def _subscriber_user_ids(ticker: str) -> list[UUID]:
+    """Get user IDs who hold this ticker in their portfolio only."""
     async with AsyncSessionLocal() as session:
         portfolio_result = await session.execute(
             select(Portfolio.user_id)
@@ -67,15 +68,7 @@ async def _subscriber_user_ids(ticker: str) -> list[UUID]:
             .where(func.upper(Holding.ticker) == ticker.upper())
             .distinct()
         )
-        watchlist_result = await session.execute(
-            select(Watchlist.user_id)
-            .where(func.upper(Watchlist.ticker) == ticker.upper())
-            .distinct()
-        )
-        ids = {row[0] for row in portfolio_result.all()} | {
-            row[0] for row in watchlist_result.all()
-        }
-        return list(ids)
+        return [row[0] for row in portfolio_result.all()]
 
 
 async def _chunk_ids_for_section(

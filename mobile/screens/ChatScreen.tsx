@@ -9,7 +9,7 @@ import { useTrial } from '../context/TrialContext';
 import { navigationRef } from '../navigation/navigationRef';
 import type { ChatContextType } from '../navigation/chatParams';
 import type {
-  AlertsStackParamList,
+  WatchlistStackParamList,
   ChatStackParamList,
   HomeStackParamList,
   RootStackParamList,
@@ -22,7 +22,7 @@ import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'Chat'>
-  | NativeStackScreenProps<AlertsStackParamList, 'Chat'>
+  | NativeStackScreenProps<WatchlistStackParamList, 'Chat'>
   | NativeStackScreenProps<SearchStackParamList, 'Chat'>
   | NativeStackScreenProps<ChatStackParamList, 'Chat'>
   | NativeStackScreenProps<RootStackParamList, 'ContextChat'>;
@@ -42,6 +42,7 @@ function contextLabelFor(
   if (contextType === 'company_profile') return `${ticker} Company Profile`;
   if (contextType === 'alert_detail') return `${ticker} Alert`;
   if (contextType === 'portfolio') return 'Your portfolio';
+  if (contextType === 'watchlist') return 'Research watchlist';
   return null;
 }
 
@@ -133,7 +134,7 @@ export function ChatScreen({ route, navigation }: Props) {
       void openCitationSource({
         sourceId,
         sectionName,
-        ticker: ticker === 'PORTFOLIO' ? '' : ticker,
+        ticker: ticker === 'PORTFOLIO' || ticker === 'WATCHLIST' ? '' : ticker,
         stackNav: navigation as {
           navigate: (screen: string, params: object) => void;
           getState: () => { routeNames: string[] };

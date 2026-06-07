@@ -37,6 +37,8 @@ from backend.workers.polling.on_demand_fetch import (
 
 router = APIRouter(tags=["portfolio"])
 
+EARNINGS_SOON_DAYS = 30
+
 
 def _company_earnings_date(company: Company | None) -> datetime | None:
     if not company:
@@ -252,7 +254,7 @@ async def portfolio_pulse(
     holdings = await get_portfolio_holdings(user=user, db=db)
     now = datetime.now(timezone.utc)
     recent_cutoff = now - timedelta(days=30)
-    earnings_cutoff = now + timedelta(days=90)
+    earnings_cutoff = now + timedelta(days=EARNINGS_SOON_DAYS)
 
     filed_recently = sum(
         1
@@ -307,7 +309,7 @@ async def earnings_calendar(
     companies = {c.ticker.upper(): c for c in companies_result.scalars().all()}
 
     now = datetime.now(timezone.utc)
-    horizon = now + timedelta(days=90)
+    horizon = now + timedelta(days=EARNINGS_SOON_DAYS)
     items: list[EarningsCalendarItem] = []
 
     for holding in holdings:
@@ -328,7 +330,7 @@ async def earnings_calendar(
                 company_name=holding.company_name or company.company_name,
                 earnings_date=ed,
                 days_until=days_until,
-                brief_available=days_until <= 30,
+                brief_available=days_until <= EARNINGS_SOON_DAYS,
             )
         )
 

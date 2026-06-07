@@ -35,6 +35,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 const HEADER_SIDE_WIDTH = 100;
+const HEADER_ACTION_HEIGHT = 36;
 
 function sectionBorderColor(title: string): string {
   const t = title.toLowerCase();
@@ -180,11 +181,13 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
         <View style={styles.headerSide}>
           <PressableScale
             onPress={goBack}
-            style={styles.backBtn}
+            style={styles.headerActionBtn}
             enableHaptic={false}
           >
-            <ChevronLeft size={22} color={colors.accentGreen} />
-            <Text style={styles.backLabel}>Back</Text>
+            <View style={styles.headerActionIcon}>
+              <ChevronLeft size={20} color={colors.accentGreen} />
+            </View>
+            <Text style={styles.headerActionText}>Back</Text>
           </PressableScale>
         </View>
       ),
@@ -194,11 +197,13 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
             onPress={() => {
               if (!requireTrial(openAskAi)) return;
             }}
-            style={styles.askAiHeaderBtn}
+            style={styles.headerActionBtn}
             enableHaptic={false}
           >
-            <Bot size={18} color={colors.accentGreen} />
-            <Text style={styles.askAiHeaderText}>Ask AI</Text>
+            <View style={styles.headerActionIcon}>
+              <Bot size={18} color={colors.accentGreen} />
+            </View>
+            <Text style={styles.headerActionText}>Ask AI</Text>
           </PressableScale>
         </View>
       ),
@@ -324,34 +329,33 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
 const styles = StyleSheet.create({
   headerSide: {
     width: HEADER_SIDE_WIDTH,
+    height: HEADER_ACTION_HEIGHT,
     justifyContent: 'center',
+    marginLeft: Platform.OS === 'ios' ? -6 : 0,
   },
   headerSideRight: {
     alignItems: 'flex-end',
   },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: Platform.OS === 'ios' ? -8 : 0,
-  },
-  backLabel: {
-    fontSize: 17,
-    color: colors.accentGreen,
-    marginLeft: -2,
-  },
-  askAiHeaderBtn: {
+  headerActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    height: HEADER_ACTION_HEIGHT,
+    paddingHorizontal: 8,
     gap: 4,
-    paddingHorizontal: 4,
-    paddingVertical: 8,
-    minHeight: 36,
   },
-  askAiHeaderText: {
-    fontSize: 16,
+  headerActionIcon: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerActionText: {
+    fontSize: 17,
+    lineHeight: 20,
     fontWeight: '600',
     color: colors.accentGreen,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false, textAlignVertical: 'center' as const } : {}),
   },
   askAiCard: {
     flexDirection: 'row',
@@ -404,6 +408,9 @@ const styles = StyleSheet.create({
     color: colors.accentGreen,
     fontWeight: '600',
     fontSize: 16,
+    lineHeight: 20,
+    textAlign: 'center',
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
   },
   companyName: {
     fontSize: 28,
@@ -464,8 +471,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 6,
     borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  citePillText: { fontSize: 11, fontWeight: '600', color: colors.accentGreen },
+  citePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.accentGreen,
+    lineHeight: 14,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
+  },
   sheetOverlay: {
     flex: 1,
     backgroundColor: colors.overlay,

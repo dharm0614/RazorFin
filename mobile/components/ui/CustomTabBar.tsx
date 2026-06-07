@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { Bell, Home, LucideIcon, MessageCircle, Search } from 'lucide-react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Home, LucideIcon, MessageCircle, Search } from 'lucide-react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -12,18 +13,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, typography } from '../../constants/theme';
 import { navigateHomeTab } from '../../navigation/homeTabPress';
 import { PressableScale } from './PressableScale';
-import { PulsingBadge } from './PulsingBadge';
 
 const TAB_ICONS: Record<string, LucideIcon> = {
   Home,
   Search,
-  Alerts: Bell,
   Chat: MessageCircle,
 };
-
-interface Props extends BottomTabBarProps {
-  unreadAlerts?: number;
-}
 
 function TabIcon({
   name,
@@ -44,6 +39,18 @@ function TabIcon({
     transform: [{ scale: scale.value }],
   }));
 
+  if (name === 'Watchlist') {
+    return (
+      <Animated.View style={animStyle}>
+        <Ionicons
+          name={focused ? 'bookmark' : 'bookmark-outline'}
+          size={24}
+          color={color}
+        />
+      </Animated.View>
+    );
+  }
+
   const Icon = TAB_ICONS[name] ?? Home;
   return (
     <Animated.View style={animStyle}>
@@ -52,7 +59,7 @@ function TabIcon({
   );
 }
 
-export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 }: Props) {
+export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
 
   return (
@@ -88,9 +95,6 @@ export function CustomTabBar({ state, descriptors, navigation, unreadAlerts = 0 
             {isFocused ? <View style={styles.indicator} /> : <View style={styles.indicatorSpacer} />}
             <View style={styles.iconWrap}>
               <TabIcon name={route.name} focused={isFocused} color={color} />
-              {route.name === 'Alerts' && unreadAlerts > 0 ? (
-                <PulsingBadge count={unreadAlerts} />
-              ) : null}
             </View>
             <Text style={[styles.label, { color, fontWeight: isFocused ? '600' : '400' }]}>
               {label}

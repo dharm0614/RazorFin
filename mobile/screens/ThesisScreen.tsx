@@ -146,7 +146,7 @@ export function ThesisScreen({ navigation, route }: Props) {
             {[1, 2, 3, 4, 5].map((level) => (
               <TouchableOpacity key={level} onPress={() => setConviction(level)}>
                 <Ionicons
-                  name={level <= conviction ? 'bookmark' : 'bookmark-outline'}
+                  name={level <= conviction ? 'star' : 'star-outline'}
                   size={28}
                   color={level <= conviction ? colors.accentAmber : colors.textTertiary}
                 />

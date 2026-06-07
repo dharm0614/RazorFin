@@ -668,7 +668,7 @@ export const watchlist = {
   },
 
   async add(ticker: string): Promise<{ ticker: string; on_watchlist: boolean }> {
-    const { data } = await api.post('/watchlist', { ticker });
+    const { data } = await api.post('/watchlist', { ticker }, { timeout: 30000 });
     return data;
   },
 

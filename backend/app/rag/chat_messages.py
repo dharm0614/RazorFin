@@ -102,11 +102,12 @@ def build_current_user_message(
             f"{_CITE_HINT}\n"
         )
     else:
-        topic = (
-            "the subscriber's portfolio"
-            if context_type == "portfolio"
-            else (ticker_upper or "this topic")
-        )
+        if context_type == "portfolio":
+            topic = "the subscriber's portfolio"
+        elif context_type == "watchlist":
+            topic = "the subscriber's research watchlist"
+        else:
+            topic = ticker_upper or "this topic"
         parts.append(
             f"NOTE: No specific filing excerpts were retrieved for this query. "
             f"Answer from your comprehensive financial knowledge about {topic}. "

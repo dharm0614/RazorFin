@@ -957,6 +957,20 @@ async def filing_detail(
     )
 
 
+def _transcript_section_key(section_name: Optional[str]) -> str:
+    """Normalize DB chunk section labels for the mobile transcript tabs."""
+    if not section_name:
+        return "prepared_remarks"
+    n = section_name.lower().replace(" ", "_")
+    if n in ("qa", "q_a", "qa_section", "q_and_a", "questions_and_answers"):
+        return "qa_section"
+    if n.startswith("qa") or "q&a" in section_name.lower():
+        return "qa_section"
+    if "prepared" in n or "remark" in n:
+        return "prepared_remarks"
+    return section_name
+
+
 class TranscriptTurnItem(BaseModel):
     speaker_name: Optional[str]
     speaker_title: Optional[str]
@@ -1012,11 +1026,42 @@ async def transcript_detail(
         TranscriptTurnItem(
             speaker_name=c.speaker_name,
             speaker_title=c.speaker_title,
-            section_name=c.section_name or "prepared_remarks",
-            text=c.raw_text or "",
+            section_name=_transcript_section_key(c.section_name),
+            text=(c.raw_text or "").strip(),
         )
         for c in chunks_result.scalars().all()
+        if (c.raw_text or "").strip()
     ]
+
+    if not turns:
+        if (transcript.prepared_remarks or "").strip():
+            turns.append(
+                TranscriptTurnItem(
+                    speaker_name=None,
+                    speaker_title=None,
+                    section_name="prepared_remarks",
+                    text=transcript.prepared_remarks.strip(),
+                )
+            )
+        if (transcript.qa_section or "").strip():
+            turns.append(
+                TranscriptTurnItem(
+                    speaker_name=None,
+                    speaker_title=None,
+                    section_name="qa_section",
+                    text=transcript.qa_section.strip(),
+                )
+            )
+        raw = (transcript.raw_text or "").strip()
+        if not turns and len(raw) > 80:
+            turns.append(
+                TranscriptTurnItem(
+                    speaker_name=None,
+                    speaker_title=None,
+                    section_name="prepared_remarks",
+                    text=raw,
+                )
+            )
 
     return TranscriptDetailResponse(
         id=str(transcript.id),

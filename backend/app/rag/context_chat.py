@@ -21,7 +21,7 @@ from backend.app.rag.pipeline import (
     stream_claude,
 )
 from backend.app.rag.receipts import build_receipts
-from backend.app.rag.system_prompt import CHAT_SYSTEM_PROMPT
+from backend.app.rag.system_prompt import CHAT_SYSTEM_PROMPT, WATCHLIST_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +117,15 @@ def build_search_query(
         )
         return f"portfolio holdings {tickers} SEC filings earnings {expanded}"
 
+    if context_type == "watchlist":
+        holdings = (context_data or {}).get("holdings") or []
+        tickers = " ".join(
+            str(h.get("ticker", "")).upper()
+            for h in holdings
+            if isinstance(h, dict) and h.get("ticker")
+        )
+        return f"watchlist research {tickers} SEC filings earnings investment evaluation {expanded}"
+
     if t:
         return f"{company} {t} {expanded}"
 
@@ -194,16 +203,41 @@ async def prepare_chat(
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from backend.app.portfolio_context import build_portfolio_context
+    from backend.app.watchlist_context import build_watchlist_context
 
     is_portfolio = context_type == "portfolio" or (ticker or "").upper() == "PORTFOLIO"
+    is_watchlist = context_type == "watchlist" or (ticker or "").upper() == "WATCHLIST"
     ticker_upper = (ticker or "").strip().upper()
     if not ticker_upper and context_data:
         ticker_upper = str(context_data.get("ticker") or "").strip().upper()
 
     portfolio_context = ""
     portfolio_tickers: list[str] = []
+    system_prompt = CHAT_SYSTEM_PROMPT
 
-    if is_portfolio and db is not None and isinstance(db, AsyncSession) and user_id:
+    if is_watchlist and db is not None and isinstance(db, AsyncSession) and user_id:
+        portfolio_context, portfolio_tickers = await build_watchlist_context(db, user_id)
+        system_prompt = WATCHLIST_SYSTEM_PROMPT
+        if not portfolio_tickers:
+            return PreparedChat(
+                system_prompt=system_prompt,
+                user_message="",
+                chunks=[],
+                chunks_retrieved=0,
+                ticker="WATCHLIST",
+                instant_answer=(
+                    "Bookmark companies to your watchlist first, then I can help you "
+                    "research whether they're worth investing in."
+                ),
+            )
+        ticker_upper = "WATCHLIST"
+        chunks, match_count = await fetch_portfolio_chunks(
+            question=question,
+            portfolio_tickers=portfolio_tickers,
+            context_data=context_data,
+            source_types=source_types,
+        )
+    elif is_portfolio and db is not None and isinstance(db, AsyncSession) and user_id:
         portfolio_context, portfolio_tickers = await build_portfolio_context(db, user_id)
         if not portfolio_tickers:
             return PreparedChat(
@@ -275,7 +309,7 @@ async def prepare_chat(
                 match_count += added
 
     company_context = ""
-    if not is_portfolio:
+    if not is_portfolio and not is_watchlist:
         try:
             from backend.services.company_enrichment import (
                 enrich_company_completely,
@@ -299,8 +333,8 @@ async def prepare_chat(
 
     user_message = build_current_user_message(
         question=question,
-        ticker=ticker_upper if not is_portfolio else None,
-        context_type=context_type if is_portfolio else context_type,
+        ticker=ticker_upper if not is_portfolio and not is_watchlist else None,
+        context_type=context_type,
         context_data=context_data,
         chunks=chunks,
         company_context=company_context,
@@ -308,7 +342,7 @@ async def prepare_chat(
     )
 
     return PreparedChat(
-        system_prompt=CHAT_SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         user_message=user_message,
         chunks=chunks,
         chunks_retrieved=match_count,

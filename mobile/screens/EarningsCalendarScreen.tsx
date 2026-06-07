@@ -41,7 +41,7 @@ export function EarningsCalendarScreen({ navigation }: Props) {
         <Text style={styles.title}>Earnings calendar</Text>
         <View style={{ width: 24 }} />
       </View>
-      <Text style={styles.subtitle}>Next 90 days · portfolio companies only</Text>
+      <Text style={styles.subtitle}>Next 30 days · portfolio companies only</Text>
       <FlatList
         data={sections}
         keyExtractor={(s) => s.day}

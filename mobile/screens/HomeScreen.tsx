@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,8 +17,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
-import { portfolio, alerts as alertsApi, watchlist as watchlistApi } from '../api/client';
-import type { Holding, PortfolioPulse, WatchlistItem } from '../api/types';
+import { portfolio, alerts as alertsApi } from '../api/client';
+import type { AlertListItem, Holding, PortfolioPulse } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
 import { HeaderLogo } from '../components/HeaderLogo';
 import { PortfolioPulseCard } from '../components/PortfolioPulseCard';
@@ -37,7 +37,7 @@ import { useTrial } from '../context/TrialContext';
 import { usePlaidLink } from '../hooks/usePlaidLink';
 import { useLiveStockPrices } from '../hooks/useLiveStockPrices';
 import type { HomeStackParamList } from '../navigation/types';
-import { displayFirstName, timeOfDayGreeting } from '../utils/format';
+import { displayFirstName, timeAgo, timeOfDayGreeting } from '../utils/format';
 import { navigationRef } from '../navigation/navigationRef';
 import { hapticMedium } from '../utils/haptics';
 import { portfolioEvents } from '../utils/portfolioEvents';
@@ -54,8 +54,9 @@ export function HomeScreen({ navigation }: Props) {
   const { requireTrial } = useTrial();
   const { openPlaidLink, linking: plaidLinking } = usePlaidLink();
   const [holdings, setHoldings] = useState<Holding[]>([]);
-  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
+  const [recentAlerts, setRecentAlerts] = useState<AlertListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const listRef = useRef<FlatList<Holding>>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [hasUnreadAlerts, setHasUnreadAlerts] = useState(false);
   const [pulse, setPulse] = useState<PortfolioPulse | null>(null);
@@ -70,15 +71,18 @@ export function HomeScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [data, alertRes, pulseRes, watchlistRes] = await Promise.all([
+      const [data, alertRes, pulseRes] = await Promise.all([
         portfolio.holdings(),
         alertsApi.list(1, 20).catch(() => ({ items: [] })),
         portfolio.pulse().catch(() => null),
-        watchlistApi.list().catch(() => []),
       ]);
       setHoldings(data);
-      setWatchlistItems(watchlistRes);
       setPulse(pulseRes);
+      const portfolioTickers = new Set(data.map((h) => h.ticker.toUpperCase()));
+      const portfolioAlerts = alertRes.items
+        .filter((a) => a.ticker && portfolioTickers.has(a.ticker.toUpperCase()))
+        .slice(0, 5);
+      setRecentAlerts(portfolioAlerts);
       setHasUnreadAlerts(alertRes.items.some((a) => !a.is_read));
     } catch {
       setHoldings([]);
@@ -207,36 +211,8 @@ export function HomeScreen({ navigation }: Props) {
     }
   };
 
-  const confirmRemoveWatchlist = (ticker: string) => {
-    Alert.alert(
-      'Remove from Watchlist',
-      `Remove ${ticker} from your watchlist?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () => void removeFromWatchlist(ticker),
-        },
-      ]
-    );
-  };
-
-  const removeFromWatchlist = async (ticker: string) => {
-    const upper = ticker.toUpperCase();
-    const removedCompany = watchlistItems.find(
-      (c) => c.ticker.toUpperCase() === upper
-    );
-    setWatchlistItems((prev) => prev.filter((c) => c.ticker.toUpperCase() !== upper));
-
-    try {
-      await watchlistApi.remove(upper);
-    } catch {
-      if (removedCompany) {
-        setWatchlistItems((prev) => [...prev, removedCompany]);
-      }
-      Alert.alert('Error', 'Could not remove from watchlist. Please try again.');
-    }
+  const scrollToAlerts = () => {
+    listRef.current?.scrollToEnd({ animated: true });
   };
 
   const openChat = () => {
@@ -257,7 +233,10 @@ export function HomeScreen({ navigation }: Props) {
 
   const greetingBlock = (
     <>
-      <Text style={styles.greeting}>{timeOfDayGreeting()}, {firstName}</Text>
+      <Text style={styles.greeting}>
+        {`${timeOfDayGreeting()},`}
+        <Text style={styles.greetingName}>{` ${firstName}`}</Text>
+      </Text>
       <Text style={styles.greetingSub}>Your portfolio at a glance</Text>
     </>
   );
@@ -269,12 +248,7 @@ export function HomeScreen({ navigation }: Props) {
       {showPulse ? (
         <PortfolioPulseCard
           pulse={pulse}
-          onPressChanges={() =>
-            navigation.getParent()?.navigate('Alerts', {
-              screen: 'AlertsMain',
-              params: { materialOnly: true },
-            })
-          }
+          onPressChanges={scrollToAlerts}
           onPressEarnings={() => navigationRef.navigate('EarningsCalendar')}
         />
       ) : null}
@@ -333,7 +307,7 @@ export function HomeScreen({ navigation }: Props) {
         </PressableScale>
         <PressableScale
           style={[styles.bellBtn, { marginLeft: spacing.sm }]}
-          onPress={() => navigation.getParent()?.navigate('Alerts')}
+          onPress={scrollToAlerts}
           scaleTo={0.95}
         >
           <Bell size={20} color={colors.textPrimary} />
@@ -387,6 +361,7 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
           style={styles.scrollArea}
           data={displayHoldings}
           keyExtractor={(item) => item.ticker}
@@ -399,52 +374,29 @@ export function HomeScreen({ navigation }: Props) {
             </>
           }
           ListFooterComponent={
-            watchlistItems.length > 0 ? (
+            recentAlerts.length > 0 ? (
               <View>
-                <Text style={styles.sectionLabel}>Watchlist</Text>
-                {watchlistItems.map((item) => (
-                  <CompanyCard
-                    key={item.ticker}
-                    watchlistMode
-                    item={{
-                      ticker: item.ticker,
-                      company_name: item.company_name,
-                      last_filing_date: item.last_filing_date,
-                      last_filing_type: item.last_filing_type,
-                      material_changes_detected: item.material_changes_detected,
-                      unread_changes: item.unread_changes,
-                      latest_filing_alert_id: item.latest_filing_alert_id,
-                      latest_filing_id: item.latest_filing_id,
-                      build_status: item.build_status,
-                      data_status: item.data_status,
-                      change_summary: item.change_summary,
-                    }}
+                <Text style={styles.sectionLabel}>Alerts</Text>
+                {recentAlerts.map((alert) => (
+                  <PressableScale
+                    key={alert.id}
+                    style={styles.alertRow}
                     onPress={() =>
-                      navigation.navigate('CompanyProfile', {
-                        ticker: item.ticker,
-                        fromScreen: 'home',
+                      navigation.navigate('AlertDetail', {
+                        alertId: alert.id,
+                        ticker: alert.ticker ?? undefined,
                       })
                     }
-                    onPressChanges={
-                      item.material_changes_detected && item.latest_filing_alert_id
-                        ? () =>
-                            navigation.navigate('AlertDetail', {
-                              alertId: item.latest_filing_alert_id!,
-                              ticker: item.ticker,
-                            })
-                        : undefined
-                    }
-                    onPressFiling={
-                      item.latest_filing_id && item.last_filing_date
-                        ? () =>
-                            navigation.navigate('FilingDetail', {
-                              ticker: item.ticker,
-                              filingId: item.latest_filing_id!,
-                            })
-                        : undefined
-                    }
-                    onRemove={() => confirmRemoveWatchlist(item.ticker)}
-                  />
+                  >
+                    <View style={styles.alertRowTop}>
+                      <Text style={styles.alertTicker}>{alert.ticker}</Text>
+                      <Text style={styles.alertType}>{alert.filing_type ?? 'Filing'}</Text>
+                    </View>
+                    <Text style={styles.alertSummary} numberOfLines={2}>
+                      {alert.summary}
+                    </Text>
+                    <Text style={styles.alertTime}>{timeAgo(alert.delivered_at)}</Text>
+                  </PressableScale>
                 ))}
               </View>
             ) : null
@@ -616,6 +568,9 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     letterSpacing: -0.3,
   },
+  greetingName: {
+    letterSpacing: 0,
+  },
   greetingSub: {
     fontSize: 13,
     fontWeight: '300',
@@ -732,5 +687,40 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.accentGreen,
+  },
+  alertRow: {
+    backgroundColor: colors.cardBackground,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.base,
+    marginBottom: spacing.sm,
+  },
+  alertRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  alertTicker: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  alertType: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textTertiary,
+    textTransform: 'uppercase',
+  },
+  alertSummary: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  alertTime: {
+    fontSize: 12,
+    color: colors.textTertiary,
+    marginTop: spacing.xs,
   },
 });

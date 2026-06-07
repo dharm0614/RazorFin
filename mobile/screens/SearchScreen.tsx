@@ -15,7 +15,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { companies, portfolio } from '../api/client';
+import { companies, portfolio, watchlist as watchlistApi } from '../api/client';
 import { navigationRef } from '../navigation/navigationRef';
 import type { CompanySearchResult, Holding } from '../api/types';
 import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
@@ -129,6 +129,37 @@ export function SearchScreen({ navigation }: Props) {
     }
   };
 
+  const handleWatchlistToggle = async (tickerRaw: string) => {
+    const ticker = tickerRaw.toUpperCase();
+    const isOnWatchlist = watchlistTickers.has(ticker);
+    setTogglingWatchlist(ticker);
+
+    if (isOnWatchlist) {
+      setWatchlistTickers((prev) => {
+        const next = new Set(prev);
+        next.delete(ticker);
+        return next;
+      });
+      try {
+        await watchlistApi.remove(ticker);
+      } catch {
+        setWatchlistTickers((prev) => new Set(prev).add(ticker));
+      }
+    } else {
+      setWatchlistTickers((prev) => new Set(prev).add(ticker));
+      try {
+        await watchlistApi.add(ticker);
+      } catch {
+        setWatchlistTickers((prev) => {
+          const next = new Set(prev);
+          next.delete(ticker);
+          return next;
+        });
+      }
+    }
+    setTogglingWatchlist(null);
+  };
+
   const dismissKeyboard = useCallback(() => {
     searchInputRef.current?.blur();
     Keyboard.dismiss();
@@ -137,7 +168,9 @@ export function SearchScreen({ navigation }: Props) {
   const renderItem = ({ item }: { item: CompanySearchResult }) => {
     const ticker = item.ticker.toUpperCase();
     const isInPortfolio = portfolioTickers.has(ticker);
+    const isOnWatchlist = watchlistTickers.has(ticker);
     const isAdding = addingTicker === ticker;
+    const isTogglingWatchlist = togglingWatchlist === ticker;
 
     const openProfile = () => {
       dismissKeyboard();
@@ -149,14 +182,29 @@ export function SearchScreen({ navigation }: Props) {
 
     return (
       <View style={styles.row}>
-        <PressableScale
-          style={styles.rowMain}
-          onPress={openProfile}
-        >
-          <Text style={styles.ticker}>{item.ticker}</Text>
-          <Text style={styles.name} numberOfLines={2}>
-            {item.company_name ?? '—'}
-          </Text>
+        <PressableScale style={styles.rowMain} onPress={openProfile}>
+          <View style={styles.rowText}>
+            <Text style={styles.ticker}>{item.ticker}</Text>
+            <Text style={styles.name} numberOfLines={2}>
+              {item.company_name ?? '—'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => void handleWatchlistToggle(ticker)}
+            disabled={isTogglingWatchlist}
+            activeOpacity={0.7}
+            style={styles.bookmarkBtn}
+          >
+            {isTogglingWatchlist ? (
+              <ActivityIndicator size="small" color="#FFB800" />
+            ) : (
+              <Ionicons
+                name={isOnWatchlist ? 'bookmark' : 'bookmark-outline'}
+                size={18}
+                color={isOnWatchlist ? '#FFB800' : '#4B5563'}
+              />
+            )}
+          </TouchableOpacity>
         </PressableScale>
         <View style={styles.actions}>
           <TouchableOpacity
@@ -228,7 +276,7 @@ export function SearchScreen({ navigation }: Props) {
         <FlatList
           data={results}
           keyExtractor={(item) => item.ticker}
-          extraData={portfolioTickers}
+          extraData={{ portfolioTickers, watchlistTickers }}
           renderItem={renderItem}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -279,9 +327,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  rowMain: { flex: 1, minWidth: 0, marginRight: spacing.sm },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowText: { flex: 1, minWidth: 0 },
   ticker: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   name: { color: colors.textSecondary, marginTop: 4, fontSize: 14 },
+  bookmarkBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   compareBtn: {
     width: 32,

@@ -116,6 +116,8 @@ def _source_type_label(source_types: Optional[list[str]]) -> str:
 def _resolve_ticker(body: ChatQueryRequest) -> str:
     if body.context_type == "portfolio":
         return "PORTFOLIO"
+    if body.context_type == "watchlist":
+        return "WATCHLIST"
     ticker_raw = (body.ticker or "").strip().upper()
     if ticker_raw == "PORTFOLIO":
         return "PORTFOLIO"

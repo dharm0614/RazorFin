@@ -4,7 +4,8 @@ export type ChatContextType =
   | 'company_profile'
   | 'alert_detail'
   | 'general'
-  | 'portfolio';
+  | 'portfolio'
+  | 'watchlist';
 
 export type ChatScreenParams = {
   ticker: string;
@@ -16,4 +17,6 @@ export type ChatScreenParams = {
   contextData?: Record<string, unknown> | null;
   presentationModal?: boolean;
   sessionId?: string;
+  /** When true, sends initialQuestion automatically on a new chat. */
+  autoSend?: boolean;
 };

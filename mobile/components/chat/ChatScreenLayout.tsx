@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   NativeScrollEvent,
@@ -81,25 +81,69 @@ export function ChatScreenLayout({
   const scrollViewRef = useRef<ScrollView>(null);
   const internalInputRef = useRef<TextInput>(null);
   const inputRef = externalInputRef ?? internalInputRef;
-  const isNearBottom = useRef(true);
+  /** When false, user scrolled up — do not auto-scroll during streaming. */
+  const stickToBottom = useRef(true);
+  const lastMessageCount = useRef(0);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
 
-  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const distanceFromBottom = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-    isNearBottom.current =
-      layoutMeasurement.height + contentOffset.y >= contentSize.height - 80;
+    return contentSize.height - layoutMeasurement.height - contentOffset.y;
   }, []);
 
-  const scrollToBottomIfNeeded = useCallback((animated = true) => {
-    if (isNearBottom.current) {
-      scrollViewRef.current?.scrollToEnd({ animated });
-    }
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const gap = distanceFromBottom(event);
+      if (gap < 64) {
+        stickToBottom.current = true;
+        setShowJumpToBottom(false);
+      } else if (gap > 96) {
+        stickToBottom.current = false;
+        setShowJumpToBottom(true);
+      } else {
+        setShowJumpToBottom(gap > 64);
+      }
+    },
+    [distanceFromBottom]
+  );
+
+  const handleScrollBeginDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (distanceFromBottom(event) > 48) {
+        stickToBottom.current = false;
+        setShowJumpToBottom(true);
+      }
+    },
+    [distanceFromBottom]
+  );
+
+  const scrollToBottomIfNeeded = useCallback((animated = false) => {
+    if (!stickToBottom.current) return;
+    scrollViewRef.current?.scrollToEnd({ animated });
+  }, []);
+
+  const jumpToBottom = useCallback(() => {
+    stickToBottom.current = true;
+    setShowJumpToBottom(false);
+    scrollViewRef.current?.scrollToEnd({ animated: true });
   }, []);
 
   useEffect(() => {
-    if (streamingMessageId) {
-      scrollToBottomIfNeeded(false);
+    const count = messages.length;
+    const grew = count > lastMessageCount.current;
+    lastMessageCount.current = count;
+
+    if (!grew) return;
+
+    const last = messages[count - 1];
+    if (last?.role === 'user') {
+      stickToBottom.current = true;
+      setShowJumpToBottom(false);
+      requestAnimationFrame(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      });
     }
-  }, [messages, streamingMessageId, scrollToBottomIfNeeded]);
+  }, [messages]);
 
   const handleSendPress = useCallback(() => {
     Keyboard.dismiss();
@@ -109,9 +153,11 @@ export function ChatScreenLayout({
   const inputPlaceholder =
     contextType === 'portfolio'
       ? 'Ask about your portfolio...'
-      : contextType === 'pre_earnings_brief'
-        ? 'Ask about this earnings brief...'
-        : 'Ask about this company...';
+      : contextType === 'watchlist'
+        ? 'Ask about your watchlist...'
+        : contextType === 'pre_earnings_brief'
+          ? 'Ask about this earnings brief...'
+          : 'Ask about this company...';
 
   const hasSendText = inputText.trim().length > 0;
 
@@ -144,47 +190,64 @@ export function ChatScreenLayout({
           </View>
         ) : null}
 
-        <Text style={styles.disclaimer}>{STATIC_DISCLAIMER}</Text>
+        <Text style={styles.disclaimer} selectable>
+          {STATIC_DISCLAIMER}
+        </Text>
 
-        <ScrollView
-          ref={scrollViewRef}
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          showsVerticalScrollIndicator={false}
-          onScroll={handleScroll}
-          scrollEventThrottle={16}
-          onContentSizeChange={() => scrollToBottomIfNeeded(false)}
-        >
-          {messages.length === 0 && (
-            <ChatEmptyState contextType={contextType} onSelect={onSuggestedQuestion} />
-          )}
+        <View style={styles.chatBody}>
+          <ScrollView
+            ref={scrollViewRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            onScroll={handleScroll}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            scrollEventThrottle={16}
+            onContentSizeChange={() => scrollToBottomIfNeeded(false)}
+          >
+            {messages.length === 0 && (
+              <ChatEmptyState contextType={contextType} onSelect={onSuggestedQuestion} />
+            )}
 
-          {messages.map((message) => {
-            if (message.role === 'user') {
-              return <UserMessage key={message.id} content={message.content} />;
-            }
+            {messages.map((message) => {
+              if (message.role === 'user') {
+                return <UserMessage key={message.id} content={message.content} />;
+              }
 
-            const isStreaming = streamingMessageId === message.id;
-            const content = message.content ?? '';
+              const isStreaming = streamingMessageId === message.id;
+              const content = message.content ?? '';
 
-            if (!content.trim() && !isStreaming) {
-              return null;
-            }
+              if (!content.trim() && !isStreaming) {
+                return null;
+              }
 
-            return (
-              <AIMessage
-                key={message.id}
-                content={content}
-                isStreaming={isStreaming}
-                onCitationPress={onOpenFiling}
-              />
-            );
-          })}
+              return (
+                <AIMessage
+                  key={message.id}
+                  content={content}
+                  isStreaming={isStreaming}
+                  onCitationPress={onOpenFiling}
+                />
+              );
+            })}
 
-          {showTyping && <AILoadingMessage />}
-        </ScrollView>
+            {showTyping && <AILoadingMessage />}
+          </ScrollView>
+
+          {showJumpToBottom && messages.length > 0 ? (
+            <TouchableOpacity
+              style={styles.jumpToBottom}
+              onPress={jumpToBottom}
+              activeOpacity={0.85}
+              accessibilityLabel="Scroll to bottom"
+              accessibilityRole="button"
+            >
+              <Ionicons name="chevron-down" size={22} color={colors.accentGreen} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
 
         <View
           style={[
@@ -303,7 +366,24 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  chatBody: {
+    flex: 1,
+    position: 'relative',
+  },
   scroll: { flex: 1 },
+  jumpToBottom: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: spacing.md,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 184, 92, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   scrollContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,

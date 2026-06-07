@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { Ionicons } from '@expo/vector-icons';
 
 import { colors } from '../../constants/theme';
+import { selectableMarkdownRules } from './selectableMarkdownRules';
 
 const CITE_REGEX = /\[\[CITE:([0-9a-fA-F-]{36}):([^\]]+)\]\]/g;
 
@@ -153,27 +154,6 @@ const markdownStyles = StyleSheet.create({
   },
 });
 
-function BlinkingCursor() {
-  const opacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0, duration: 500, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 1, duration: 500, useNativeDriver: true }),
-      ])
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [opacity]);
-
-  return (
-    <Animated.View
-      style={[styles.cursor, { opacity }]}
-    />
-  );
-}
-
 export type AIMessageProps = {
   content: string;
   isStreaming?: boolean;
@@ -211,17 +191,13 @@ export function AIMessage({ content, isStreaming = false, onCitationPress }: AIM
             if (!part.content.trim()) return null;
 
             return (
-              <Markdown key={`md-${index}`} style={markdownStyles}>
-                {part.content}
-              </Markdown>
+              <View key={`md-${index}`} style={styles.markdownBlock}>
+                <Markdown style={markdownStyles} rules={selectableMarkdownRules}>
+                  {part.content}
+                </Markdown>
+              </View>
             );
           })}
-
-          {isStreaming && (
-            <View style={styles.cursorRow}>
-              <BlinkingCursor />
-            </View>
-          )}
         </View>
       </View>
     </View>
@@ -247,7 +223,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0, 184, 92, 0.13)',
   },
-  body: { flex: 1 },
+  body: { flex: 1, minWidth: 0 },
+  markdownBlock: {
+    width: '100%',
+  },
   contentWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -271,18 +250,5 @@ const styles = StyleSheet.create({
     color: colors.accentGreen,
     fontSize: 12,
     fontWeight: '600',
-  },
-  cursorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-    width: '100%',
-  },
-  cursor: {
-    width: 2,
-    height: 18,
-    backgroundColor: colors.accentGreen,
-    marginLeft: 2,
-    borderRadius: 1,
   },
 });
