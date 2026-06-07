@@ -13,7 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark, StickyNote, TrendingDown, TrendingUp } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { companies, portfolio, thesis, watchlist as watchlistApi } from '../api/client';
+import { companies, thesis, watchlist as watchlistApi } from '../api/client';
 import { navigationRef } from '../navigation/navigationRef';
 import type { CompanyProfile, EarningsAftermathSection } from '../api/types';
 import { DecisionSupportPanel } from '../components/DecisionSupportPanel';
@@ -52,8 +52,6 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>('filings');
-  const [isBookmarked, setIsBookmarked] = useState(false);
-  const [inPortfolio, setInPortfolio] = useState(false);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
   const [hasThesis, setHasThesis] = useState(false);
@@ -65,19 +63,8 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
 
   const refreshBookmarkStatus = useCallback(async () => {
     try {
-      const [holdings, watchlistItems] = await Promise.all([
-        portfolio.holdings(),
-        watchlistApi.list(),
-      ]);
-      const portfolioMatch = holdings.some(
-        (h) => h.ticker.toUpperCase() === symbol
-      );
-      const watchlistMatch = watchlistItems.some(
-        (w) => w.ticker.toUpperCase() === symbol
-      );
-      setInPortfolio(portfolioMatch);
-      setInWatchlist(watchlistMatch);
-      setIsBookmarked(portfolioMatch || watchlistMatch);
+      const status = await watchlistApi.status(symbol);
+      setInWatchlist(status.on_watchlist);
     } catch {
       // Keep last known state on transient errors
     }
@@ -130,35 +117,28 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
   }, []);
 
   const handleBookmarkToggle = useCallback(() => {
-    if (isBookmarked) {
-      const buttons: {
-        text: string;
-        style?: 'cancel' | 'destructive' | 'default';
-        onPress?: () => void;
-      }[] = [{ text: 'Cancel', style: 'cancel' }];
-      if (inWatchlist) {
-        buttons.push({
-          text: 'Remove from Watchlist',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                await watchlistApi.remove(symbol);
-                await refreshBookmarkStatus();
-                show(`${symbol} removed from watchlist`);
-              } catch {
-                Alert.alert('Error', 'Could not remove from watchlist.');
-              }
-            })();
-          },
-        });
-      }
+    if (inWatchlist) {
       Alert.alert(
-        symbol,
-        inPortfolio
-          ? 'This company is in your portfolio. You can remove it from your watchlist below or keep tracking it in your portfolio.'
-          : 'This company is on your watchlist.',
-        buttons
+        'Remove from Watchlist',
+        `Remove ${symbol} from your watchlist?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                try {
+                  await watchlistApi.remove(symbol);
+                  await refreshBookmarkStatus();
+                  show(`${symbol} removed from watchlist`);
+                } catch {
+                  Alert.alert('Error', 'Could not remove from watchlist.');
+                }
+              })();
+            },
+          },
+        ]
       );
       return;
     }
@@ -172,14 +152,7 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
         Alert.alert('Error', 'Could not add to watchlist.');
       }
     })();
-  }, [
-    isBookmarked,
-    inPortfolio,
-    inWatchlist,
-    symbol,
-    refreshBookmarkStatus,
-    show,
-  ]);
+  }, [inWatchlist, symbol, refreshBookmarkStatus, show]);
 
   useLayoutEffect(() => {
     const backLabel = fromScreen ? BACK_LABELS[fromScreen] : 'Back';
@@ -205,15 +178,15 @@ export function CompanyProfileScreen({ route, navigation }: Props) {
           <View style={styles.bookmarkIconWrap}>
             <Bookmark
               size={20}
-              color={isBookmarked ? colors.gold : colors.textSecondary}
-              fill={isBookmarked ? colors.gold : 'transparent'}
+              color={inWatchlist ? colors.gold : colors.textSecondary}
+              fill={inWatchlist ? colors.gold : 'transparent'}
               strokeWidth={2}
             />
           </View>
         </PressableScale>
       ),
     });
-  }, [navigation, isBookmarked, handleBookmarkToggle, fromScreen]);
+  }, [navigation, inWatchlist, handleBookmarkToggle, fromScreen]);
 
   const openAlert = (alertId: string) => {
     navigation.navigate('AlertDetail', { alertId, ticker });

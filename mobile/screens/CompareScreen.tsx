@@ -19,6 +19,7 @@ import { useTrial } from '../context/TrialContext';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { ChatScreenParams } from '../navigation/chatParams';
 import type { RootStackParamList } from '../navigation/types';
+import { comparisonQuestions } from '../utils/comparisonQuestions';
 import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Compare'>;
@@ -186,7 +187,6 @@ export function CompareScreen({ navigation, route }: Props) {
   const [priorityTickers, setPriorityTickers] = useState<string[]>([]);
   const [comparison, setComparison] = useState<CompanyComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [aiQuestion, setAiQuestion] = useState('');
 
   const activeTickers = useMemo(
     () => slots.filter((s): s is string => Boolean(s)),
@@ -273,11 +273,6 @@ export function CompareScreen({ navigation, route }: Props) {
     setSuggestions((prev) => ({ ...prev, [index]: [] }));
   };
 
-  const buildCompareQuestion = useCallback(
-    (question: string) => `Comparing ${activeTickers.join(', ')}: ${question.trim()}`,
-    [activeTickers]
-  );
-
   const openCompareChat = useCallback(
     (question?: string) => {
       if (activeTickers.length < 2) return;
@@ -285,21 +280,18 @@ export function CompareScreen({ navigation, route }: Props) {
 
       const trimmed = question?.trim();
       const chatParams: ChatScreenParams = {
-        ticker: activeTickers[0],
+        ticker: 'COMPARE',
         filingLabel: `Compare ${activeTickers.join(' · ')}`,
-        contextType: 'general',
-        contextData: comparison
-          ? (JSON.parse(
-              JSON.stringify({
-                compare_tickers: activeTickers,
-                comparison: comparison.comparison,
-              })
-            ) as Record<string, unknown>)
-          : { compare_tickers: activeTickers },
+        contextType: 'comparison',
+        contextData: {
+          tickers: activeTickers,
+          comparison: comparison?.comparison ?? {},
+        },
+        suggestedQuestions: comparisonQuestions(activeTickers),
         presentationModal: true,
         ...(trimmed
           ? {
-              initialQuestion: buildCompareQuestion(trimmed),
+              initialQuestion: trimmed,
               autoSend: true,
             }
           : { autoFocus: true }),
@@ -313,7 +305,7 @@ export function CompareScreen({ navigation, route }: Props) {
         return;
       }
     },
-    [activeTickers, buildCompareQuestion, comparison, navigation, requireTrial]
+    [activeTickers, comparison, navigation, requireTrial]
   );
 
   const rows = comparison ? buildRows(activeTickers, comparison.comparison) : [];
@@ -406,18 +398,10 @@ export function CompareScreen({ navigation, route }: Props) {
               <Text style={styles.suggestChipText}>{q}</Text>
             </TouchableOpacity>
           ))}
-          <TextInput
-            style={styles.aiInput}
-            placeholder="Ask anything about these companies..."
-            placeholderTextColor={colors.textTertiary}
-            value={aiQuestion}
-            onChangeText={setAiQuestion}
-            multiline
-          />
           <TouchableOpacity
             style={[styles.aiBtn, activeTickers.length < 2 && styles.aiBtnDisabled]}
             disabled={activeTickers.length < 2}
-            onPress={() => openCompareChat(aiQuestion || undefined)}
+            onPress={() => openCompareChat()}
           >
             <Text style={styles.aiBtnText}>Ask AI</Text>
           </TouchableOpacity>
@@ -520,16 +504,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   suggestChipText: { color: colors.textSecondary, fontSize: 13 },
-  aiInput: {
-    backgroundColor: colors.cardBackground,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    color: colors.textPrimary,
-    minHeight: 80,
-    textAlignVertical: 'top',
-  },
   aiBtn: {
     backgroundColor: colors.accentGreen,
     borderRadius: radius.md,

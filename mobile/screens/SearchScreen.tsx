@@ -36,21 +36,28 @@ export function SearchScreen({ navigation }: Props) {
   const [results, setResults] = useState<CompanySearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [portfolioTickers, setPortfolioTickers] = useState<Set<string>>(new Set());
+  const [watchlistTickers, setWatchlistTickers] = useState<Set<string>>(new Set());
   const [addingTicker, setAddingTicker] = useState<string | null>(null);
+  const [togglingWatchlist, setTogglingWatchlist] = useState<string | null>(null);
 
-  const loadPortfolio = useCallback(async () => {
+  const loadData = useCallback(async () => {
     try {
-      const holdings = await portfolio.holdings();
+      const [holdings, watchlistItems] = await Promise.all([
+        portfolio.holdings(),
+        watchlistApi.list().catch(() => []),
+      ]);
       setPortfolioTickers(new Set(holdings.map((h) => h.ticker.toUpperCase())));
+      setWatchlistTickers(new Set(watchlistItems.map((w) => w.ticker.toUpperCase())));
     } catch {
       setPortfolioTickers(new Set());
+      setWatchlistTickers(new Set());
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadPortfolio();
-    }, [loadPortfolio])
+      void loadData();
+    }, [loadData])
   );
 
   useEffect(() => {

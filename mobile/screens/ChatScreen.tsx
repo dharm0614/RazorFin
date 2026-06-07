@@ -58,6 +58,7 @@ export function ChatScreen({ route, navigation }: Props) {
     presentationModal,
     sessionId: routeSessionId,
     autoSend,
+    suggestedQuestions,
   } = route.params;
   const { requireTrial } = useTrial();
   const inputRef = useRef<TextInput>(null);
@@ -134,7 +135,10 @@ export function ChatScreen({ route, navigation }: Props) {
       void openCitationSource({
         sourceId,
         sectionName,
-        ticker: ticker === 'PORTFOLIO' || ticker === 'WATCHLIST' ? '' : ticker,
+        ticker:
+          ticker === 'PORTFOLIO' || ticker === 'WATCHLIST' || ticker === 'COMPARE'
+            ? ''
+            : ticker,
         stackNav: navigation as {
           navigate: (screen: string, params: object) => void;
           getState: () => { routeNames: string[] };
@@ -326,6 +330,7 @@ export function ChatScreen({ route, navigation }: Props) {
       onOpenFiling={openFiling}
       inputRef={inputRef}
       autoFocus={autoFocus}
+      suggestedQuestions={suggestedQuestions}
     />
   );
 }

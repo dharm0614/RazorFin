@@ -118,6 +118,8 @@ def _resolve_ticker(body: ChatQueryRequest) -> str:
         return "PORTFOLIO"
     if body.context_type == "watchlist":
         return "WATCHLIST"
+    if body.context_type in ("comparison", "compare"):
+        return "COMPARE"
     ticker_raw = (body.ticker or "").strip().upper()
     if ticker_raw == "PORTFOLIO":
         return "PORTFOLIO"

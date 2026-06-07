@@ -21,7 +21,11 @@ from backend.app.rag.pipeline import (
     stream_claude,
 )
 from backend.app.rag.receipts import build_receipts
-from backend.app.rag.system_prompt import CHAT_SYSTEM_PROMPT, WATCHLIST_SYSTEM_PROMPT
+from backend.app.rag.system_prompt import (
+    CHAT_SYSTEM_PROMPT,
+    COMPARISON_SYSTEM_PROMPT,
+    WATCHLIST_SYSTEM_PROMPT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +130,13 @@ def build_search_query(
         )
         return f"watchlist research {tickers} SEC filings earnings investment evaluation {expanded}"
 
+    if context_type in ("comparison", "compare"):
+        compare_tickers = (context_data or {}).get("tickers") or (context_data or {}).get(
+            "compare_tickers"
+        ) or []
+        tickers = " ".join(str(t).upper() for t in compare_tickers if t)
+        return f"compare companies {tickers} profitability valuation margins insider SEC filings {expanded}"
+
     if t:
         return f"{company} {t} {expanded}"
 
@@ -170,15 +181,16 @@ async def fetch_portfolio_chunks(
     context_data: Optional[dict[str, Any]] = None,
     source_types: Optional[Sequence[str]] = None,
     per_ticker_limit: int = 4,
+    context_type: str = "portfolio",
 ) -> tuple[list[Chunk], int]:
-    """Retrieve filing excerpts across all portfolio holdings."""
+    """Retrieve filing excerpts across multiple tickers (portfolio, watchlist, comparison)."""
     all_chunks: list[Chunk] = []
     total_matches = 0
     for t in portfolio_tickers[:6]:
         chunks, count = await fetch_supporting_chunks(
             question=question,
             ticker=t,
-            context_type="portfolio",
+            context_type=context_type,
             context_data=context_data,
             source_types=source_types,
         )
@@ -202,11 +214,13 @@ async def prepare_chat(
     """Build prompts: always answer from Claude knowledge; filings are supplementary."""
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from backend.app.comparison_context import build_comparison_context
     from backend.app.portfolio_context import build_portfolio_context
     from backend.app.watchlist_context import build_watchlist_context
 
     is_portfolio = context_type == "portfolio" or (ticker or "").upper() == "PORTFOLIO"
     is_watchlist = context_type == "watchlist" or (ticker or "").upper() == "WATCHLIST"
+    is_comparison = context_type in ("comparison", "compare") or (ticker or "").upper() == "COMPARE"
     ticker_upper = (ticker or "").strip().upper()
     if not ticker_upper and context_data:
         ticker_upper = str(context_data.get("ticker") or "").strip().upper()
@@ -215,7 +229,29 @@ async def prepare_chat(
     portfolio_tickers: list[str] = []
     system_prompt = CHAT_SYSTEM_PROMPT
 
-    if is_watchlist and db is not None and isinstance(db, AsyncSession) and user_id:
+    if is_comparison and context_data:
+        portfolio_context, portfolio_tickers = build_comparison_context(context_data)
+        system_prompt = COMPARISON_SYSTEM_PROMPT
+        if len(portfolio_tickers) < 2:
+            return PreparedChat(
+                system_prompt=system_prompt,
+                user_message="",
+                chunks=[],
+                chunks_retrieved=0,
+                ticker="COMPARE",
+                instant_answer=(
+                    "Select at least two companies to compare, then I can analyze them side by side."
+                ),
+            )
+        ticker_upper = "COMPARE"
+        chunks, match_count = await fetch_portfolio_chunks(
+            question=question,
+            portfolio_tickers=portfolio_tickers,
+            context_data=context_data,
+            source_types=source_types,
+            context_type="comparison",
+        )
+    elif is_watchlist and db is not None and isinstance(db, AsyncSession) and user_id:
         portfolio_context, portfolio_tickers = await build_watchlist_context(db, user_id)
         system_prompt = WATCHLIST_SYSTEM_PROMPT
         if not portfolio_tickers:
@@ -309,7 +345,7 @@ async def prepare_chat(
                 match_count += added
 
     company_context = ""
-    if not is_portfolio and not is_watchlist:
+    if not is_portfolio and not is_watchlist and not is_comparison:
         try:
             from backend.services.company_enrichment import (
                 enrich_company_completely,
@@ -333,7 +369,9 @@ async def prepare_chat(
 
     user_message = build_current_user_message(
         question=question,
-        ticker=ticker_upper if not is_portfolio and not is_watchlist else None,
+        ticker=ticker_upper
+        if not is_portfolio and not is_watchlist and not is_comparison
+        else None,
         context_type=context_type,
         context_data=context_data,
         chunks=chunks,

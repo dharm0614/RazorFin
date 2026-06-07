@@ -36,6 +36,12 @@ const QUESTIONS: Record<string, string[]> = {
     'What should I watch for next?',
     'Has management addressed this before?',
   ],
+  compare: [
+    'How do these companies compare on profitability?',
+    'Which has the strongest insider buying?',
+    'Which looks most attractive based on valuation?',
+    'Which has the most concerning recent filing language?',
+  ],
   general: [
     'What are the key risks across my portfolio?',
     'Which companies have upcoming earnings?',
@@ -47,22 +53,46 @@ const QUESTIONS: Record<string, string[]> = {
 type Props = {
   contextType: ChatContextType | string;
   onSelect: (question: string) => void;
+  suggestedQuestions?: string[];
+};
+
+const SUBTITLES: Record<string, string> = {
+  compare:
+    'Ask me to compare these companies on profitability, valuation, insider activity, and recent filing language.',
+  comparison:
+    'Ask me to compare these companies on profitability, valuation, insider activity, and recent filing language.',
+  watchlist:
+    'Research companies you are considering investing in using SEC filings and financial data.',
+  portfolio:
+    'I combine your portfolio data, SEC filings, and comprehensive financial knowledge to give you the best possible answers.',
 };
 
 export function ChatEmptyState({ contextType, onSelect }: Props) {
   const qs = QUESTIONS[contextType] ?? QUESTIONS.general;
+  const subtitle =
+    SUBTITLES[contextType] ??
+    'I combine your portfolio data, SEC filings, and comprehensive financial knowledge to give you the best possible answers.';
 
   return (
     <View style={styles.wrap}>
       <View style={styles.hero}>
         <View style={styles.iconWrap}>
-          <Ionicons name="hardware-chip-outline" size={26} color={colors.accentGreen} />
+          <Ionicons
+            name={
+              contextType === 'compare' || contextType === 'comparison'
+                ? 'git-compare-outline'
+                : 'hardware-chip-outline'
+            }
+            size={26}
+            color={colors.accentGreen}
+          />
         </View>
-        <Text style={styles.title}>Ask me anything</Text>
-        <Text style={styles.subtitle}>
-          I combine your portfolio data, SEC filings, and comprehensive financial knowledge to
-          give you the best possible answers.
+        <Text style={styles.title}>
+          {contextType === 'compare' || contextType === 'comparison'
+            ? 'Compare with AI'
+            : 'Ask me anything'}
         </Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
       </View>
 
       <Text style={styles.sectionLabel}>Try asking</Text>
@@ -86,8 +116,8 @@ export function ChatEmptyState({ contextType, onSelect }: Props) {
 
 const styles = StyleSheet.create({
   wrap: {
-    flex: 1,
-    paddingTop: 32,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
   hero: {
     alignItems: 'center',

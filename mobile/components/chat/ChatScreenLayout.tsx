@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AIMessage } from './AIMessage';
@@ -50,6 +50,7 @@ export type ChatScreenLayoutProps = {
   onOpenFiling: (filingId: string, sectionName: string) => void;
   inputRef?: React.RefObject<TextInput | null>;
   autoFocus?: boolean;
+  suggestedQuestions?: string[];
 };
 
 const STATIC_DISCLAIMER =
@@ -76,6 +77,7 @@ export function ChatScreenLayout({
   onOpenFiling,
   inputRef: externalInputRef,
   autoFocus,
+  suggestedQuestions,
 }: ChatScreenLayoutProps) {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
@@ -155,15 +157,17 @@ export function ChatScreenLayout({
       ? 'Ask about your portfolio...'
       : contextType === 'watchlist'
         ? 'Ask about your watchlist...'
-        : contextType === 'pre_earnings_brief'
-          ? 'Ask about this earnings brief...'
-          : 'Ask about this company...';
+        : contextType === 'compare' || contextType === 'comparison'
+          ? 'Ask about this comparison...'
+          : contextType === 'pre_earnings_brief'
+            ? 'Ask about this earnings brief...'
+            : 'Ask about this company...';
 
   const hasSendText = inputText.trim().length > 0;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
+      <View style={styles.flex}>
         <View style={styles.header}>
           <TouchableOpacity
             onPress={onBack}
@@ -208,7 +212,11 @@ export function ChatScreenLayout({
             onContentSizeChange={() => scrollToBottomIfNeeded(false)}
           >
             {messages.length === 0 && (
-              <ChatEmptyState contextType={contextType} onSelect={onSuggestedQuestion} />
+              <ChatEmptyState
+                contextType={contextType}
+                onSelect={onSuggestedQuestion}
+                suggestedQuestions={suggestedQuestions}
+              />
             )}
 
             {messages.map((message) => {
@@ -249,47 +257,49 @@ export function ChatScreenLayout({
           ) : null}
         </View>
 
-        <View
-          style={[
-            styles.inputBar,
-            { paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 8 : 12) },
-          ]}
-        >
-          <View style={[styles.inputWrap, isFocused && styles.inputWrapFocused]}>
-            <TextInput
-              ref={inputRef}
-              style={styles.input}
-              placeholder={inputPlaceholder}
-              placeholderTextColor={DARK_PLACEHOLDER}
-              value={inputText}
-              onChangeText={onChangeInput}
-              multiline
-              editable={!isLoading}
-              autoFocus={autoFocus}
-              onFocus={onFocusInput}
-              onBlur={onBlurInput}
-              returnKeyType="default"
-              blurOnSubmit={false}
-            />
-          </View>
-
-          <TouchableOpacity
-            onPress={handleSendPress}
-            disabled={!hasSendText || isLoading}
-            activeOpacity={0.75}
+        <KeyboardStickyView offset={{ closed: 0, opened: 0 }}>
+          <View
             style={[
-              styles.sendBtn,
-              hasSendText && !isLoading && styles.sendBtnActive,
+              styles.inputBar,
+              { paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 8 : 12) },
             ]}
           >
-            <Ionicons
-              name="arrow-up"
-              size={20}
-              color={hasSendText && !isLoading ? colors.background : '#4B5563'}
-            />
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
+            <View style={[styles.inputWrap, isFocused && styles.inputWrapFocused]}>
+              <TextInput
+                ref={inputRef}
+                style={styles.input}
+                placeholder={inputPlaceholder}
+                placeholderTextColor={DARK_PLACEHOLDER}
+                value={inputText}
+                onChangeText={onChangeInput}
+                multiline
+                editable={!isLoading}
+                autoFocus={autoFocus}
+                onFocus={onFocusInput}
+                onBlur={onBlurInput}
+                returnKeyType="default"
+                blurOnSubmit={false}
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={handleSendPress}
+              disabled={!hasSendText || isLoading}
+              activeOpacity={0.75}
+              style={[
+                styles.sendBtn,
+                hasSendText && !isLoading && styles.sendBtnActive,
+              ]}
+            >
+              <Ionicons
+                name="arrow-up"
+                size={20}
+                color={hasSendText && !isLoading ? colors.background : '#4B5563'}
+              />
+            </TouchableOpacity>
+          </View>
+        </KeyboardStickyView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -388,7 +398,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     paddingBottom: 24,
-    flexGrow: 1,
   },
   inputBar: {
     paddingHorizontal: 16,

@@ -5,7 +5,9 @@ export type ChatContextType =
   | 'alert_detail'
   | 'general'
   | 'portfolio'
-  | 'watchlist';
+  | 'watchlist'
+  | 'compare'
+  | 'comparison';
 
 export type ChatScreenParams = {
   ticker: string;
@@ -19,4 +21,6 @@ export type ChatScreenParams = {
   sessionId?: string;
   /** When true, sends initialQuestion automatically on a new chat. */
   autoSend?: boolean;
+  /** Override empty-state suggested questions (e.g. comparison with ticker names). */
+  suggestedQuestions?: string[];
 };

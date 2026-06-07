@@ -89,7 +89,6 @@ def build_current_user_message(
             "RAZORFIN ALERT DETAIL:\n"
             f"{json.dumps(context_data, indent=2, default=str)}\n"
         )
-
     if company_context and company_context.strip():
         parts.append(company_context.strip())
 
@@ -106,6 +105,11 @@ def build_current_user_message(
             topic = "the subscriber's portfolio"
         elif context_type == "watchlist":
             topic = "the subscriber's research watchlist"
+        elif context_type in ("comparison", "compare"):
+            tickers = (context_data or {}).get("tickers") or (context_data or {}).get(
+                "compare_tickers"
+            ) or []
+            topic = f"the comparison between {' and '.join(str(t).upper() for t in tickers)}"
         else:
             topic = ticker_upper or "this topic"
         parts.append(
