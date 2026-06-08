@@ -56,6 +56,13 @@ class RegisterRequest(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     date_of_birth: date
+    agreed_to_terms: bool = False
+
+    @model_validator(mode="after")
+    def require_terms_agreement(self) -> "RegisterRequest":
+        if not self.agreed_to_terms:
+            raise ValueError("You must agree to the Terms of Service and Privacy Policy")
+        return self
 
 
 class LoginRequest(BaseModel):
@@ -220,6 +227,9 @@ async def register(
         referral_code=referral_code,
         subscription_status="free",
         email_verified=False,
+        agreed_to_terms=True,
+        agreed_to_terms_at=datetime.now(timezone.utc),
+        terms_version="2026-06",
     )
     db.add(user)
     await db.flush()

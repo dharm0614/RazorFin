@@ -58,6 +58,9 @@ class User(Base):
     referred_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    agreed_to_terms: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    agreed_to_terms_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    terms_version: Mapped[Optional[str]] = mapped_column(String(32), default="2026-06")
 
     referrer: Mapped[Optional["User"]] = relationship(
         "User",

@@ -45,6 +45,7 @@ REGISTER_BODY = {
     "first_name": "Test",
     "last_name": "User",
     "date_of_birth": "1990-06-15",
+    "agreed_to_terms": True,
 }
 REGISTER_BODY_2 = {
     "email": TEST_EMAIL_2,
@@ -52,6 +53,7 @@ REGISTER_BODY_2 = {
     "first_name": "Test",
     "last_name": "Two",
     "date_of_birth": "1992-03-20",
+    "agreed_to_terms": True,
 }
 TEST_RESULTS: dict[str, bool] = {}
 TEST_ERRORS: dict[str, str] = {}

@@ -47,6 +47,7 @@ export interface RegisterPayload {
   first_name: string;
   last_name: string;
   date_of_birth: string;
+  agreed_to_terms: boolean;
 }
 
 export interface VerificationStatusResponse {

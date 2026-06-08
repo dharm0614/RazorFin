@@ -8,11 +8,14 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { Ionicons } from '@expo/vector-icons';
 
 import { referral } from '../api/client';
+import { TermsModal } from '../components/TermsModal';
 import { COLORS } from '../config';
 import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
 import { useAuth } from '../context/AuthContext';
@@ -66,6 +69,8 @@ export function RegisterScreen({ navigation }: Props) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showReferralInput, setShowReferralInput] = useState(false);
   const [referralCode, setReferralCode] = useState('');
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
 
   const passwordsMatch =
     password.length > 0 && confirmPassword.length > 0 && password === confirmPassword;
@@ -86,6 +91,11 @@ export function RegisterScreen({ navigation }: Props) {
   const onCreateAccount = async () => {
     clearErrors();
 
+    if (!agreedToTerms) {
+      setValidationError('You must agree to the Terms of Service and Privacy Policy.');
+      return;
+    }
+
     if (!canSubmit) {
       if (password !== confirmPassword) {
         setValidationError('Passwords do not match');
@@ -105,6 +115,7 @@ export function RegisterScreen({ navigation }: Props) {
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         date_of_birth: formatDateISO(dateOfBirth),
+        agreed_to_terms: true,
       });
 
       if (referralCode.trim()) {
@@ -285,15 +296,54 @@ export function RegisterScreen({ navigation }: Props) {
           <Text style={styles.inlineError}>{validationError}</Text>
         ) : null}
 
+        <View style={styles.termsRow}>
+          <TouchableOpacity
+            onPress={() => setAgreedToTerms(!agreedToTerms)}
+            activeOpacity={0.7}
+            style={[
+              styles.termsCheckbox,
+              agreedToTerms && styles.termsCheckboxChecked,
+            ]}
+          >
+            {agreedToTerms ? (
+              <Ionicons name="checkmark" size={14} color="#000000" />
+            ) : null}
+          </TouchableOpacity>
+
+          <Text style={styles.termsText}>
+            I agree to the{' '}
+            <Text
+              onPress={() => setShowTermsModal(true)}
+              style={styles.termsLink}
+            >
+              Terms of Service and Privacy Policy
+            </Text>
+            . I understand RazorFin provides financial information from public SEC filings and this is not investment advice.
+          </Text>
+        </View>
+
         <TouchableOpacity
-          style={[styles.btn, (!canSubmit || loading) && styles.btnDisabled]}
+          style={[
+            styles.btn,
+            agreedToTerms && canSubmit ? styles.btnActive : styles.btnInactive,
+            loading && styles.btnDisabled,
+          ]}
           onPress={onCreateAccount}
-          disabled={!canSubmit || loading}
+          disabled={!canSubmit || !agreedToTerms || loading}
         >
           {loading ? (
-            <ActivityIndicator color={COLORS.white} />
+            <ActivityIndicator color={agreedToTerms ? '#000000' : COLORS.white} />
           ) : (
-            <Text style={styles.btnText}>Create Account</Text>
+            <Text
+              style={[
+                styles.btnText,
+                agreedToTerms && canSubmit
+                  ? styles.btnTextActive
+                  : styles.btnTextInactive,
+              ]}
+            >
+              Create Account
+            </Text>
           )}
         </TouchableOpacity>
 
@@ -303,6 +353,11 @@ export function RegisterScreen({ navigation }: Props) {
           <Text style={styles.link}>Already have an account? Sign in</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <TermsModal
+        visible={showTermsModal}
+        onClose={() => setShowTermsModal(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -352,15 +407,56 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   doneDate: { color: COLORS.primary, textAlign: 'right', marginBottom: 12, fontWeight: '600' },
-  btn: {
-    backgroundColor: COLORS.primary,
-    height: 52,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 20,
+    paddingHorizontal: 4,
+    gap: 12,
     marginTop: 8,
   },
-  btnDisabled: { opacity: 0.45 },
-  btnText: { color: COLORS.white, fontSize: 17, fontWeight: '700' },
+  termsCheckbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#4B5563',
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+    flexShrink: 0,
+  },
+  termsCheckboxChecked: {
+    borderColor: '#00D26A',
+    backgroundColor: '#00D26A',
+  },
+  termsText: {
+    color: '#8B8FA8',
+    fontSize: 13,
+    lineHeight: 20,
+    flex: 1,
+  },
+  termsLink: {
+    color: '#3B82F6',
+    textDecorationLine: 'underline',
+    fontWeight: '600',
+  },
+  btn: {
+    height: 52,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnActive: {
+    backgroundColor: '#00D26A',
+  },
+  btnInactive: {
+    backgroundColor: '#1E1E2E',
+  },
+  btnDisabled: { opacity: 0.7 },
+  btnText: { fontSize: 16, fontWeight: '700' },
+  btnTextActive: { color: '#000000' },
+  btnTextInactive: { color: '#4B5563' },
   link: { color: COLORS.primary, textAlign: 'center', marginTop: 24, fontWeight: '600' },
 });

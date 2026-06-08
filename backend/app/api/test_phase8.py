@@ -130,6 +130,7 @@ async def run_tests() -> None:
                     "first_name": "Phase",
                     "last_name": "Eight",
                     "date_of_birth": "1988-11-01",
+                    "agreed_to_terms": True,
                 },
             )
             if resp.status_code != 200:
