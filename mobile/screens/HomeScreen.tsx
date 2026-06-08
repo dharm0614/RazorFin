@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
@@ -21,6 +22,7 @@ import { portfolio, alerts as alertsApi } from '../api/client';
 import type { AlertListItem, Holding, PortfolioPulse } from '../api/types';
 import { CompanyCard } from '../components/CompanyCard';
 import { HeaderLogo } from '../components/HeaderLogo';
+import { NotificationsPermissionModal } from '../components/NotificationsPermissionModal';
 import { PortfolioPulseCard } from '../components/PortfolioPulseCard';
 import { PlaidConnectBanner } from '../components/PlaidConnectBanner';
 import {
@@ -64,6 +66,34 @@ export function HomeScreen({ navigation }: Props) {
   const [newTicker, setNewTicker] = useState('');
   const [adding, setAdding] = useState(false);
   const [plaidBannerDismissed, setPlaidBannerDismissedState] = useState(false);
+  const [showNotificationsModal, setShowNotificationsModal] = useState(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const checkNotificationsPrompt = async () => {
+      try {
+        const shown = await AsyncStorage.getItem('notifications_prompt_shown');
+        if (!shown) {
+          timer = setTimeout(() => {
+            setShowNotificationsModal(true);
+          }, 1500);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+    void checkNotificationsPrompt();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  const notificationsModal = (
+    <NotificationsPermissionModal
+      visible={showNotificationsModal}
+      onDismiss={() => setShowNotificationsModal(false)}
+    />
+  );
 
   const displayHoldings = holdings;
   const tickers = useMemo(() => displayHoldings.map((h) => h.ticker), [displayHoldings]);
@@ -332,6 +362,7 @@ export function HomeScreen({ navigation }: Props) {
           {greetingBlock}
           <HomeSkeleton />
         </View>
+        {notificationsModal}
       </View>
     );
   }
@@ -344,6 +375,7 @@ export function HomeScreen({ navigation }: Props) {
           {greetingBlock}
           <ActivityIndicator style={styles.initialLoader} color={colors.accentGreen} />
         </View>
+        {notificationsModal}
       </View>
     );
   }
@@ -504,6 +536,8 @@ export function HomeScreen({ navigation }: Props) {
           </View>
         </View>
       </Modal>
+
+      {notificationsModal}
     </View>
   );
 }
