@@ -60,3 +60,16 @@ export function navigateToEarningsBrief(ticker: string): void {
   if (!navigationRef.isReady()) return;
   navigationRef.navigate('EarningsBrief', { ticker });
 }
+
+export function navigateToEarningsCalendar(): void {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate('EarningsCalendar');
+}
+
+export function navigateToHome(): void {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate('Main', {
+    screen: 'Home',
+    params: { screen: 'Home' },
+  });
+}

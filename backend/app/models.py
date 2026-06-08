@@ -61,6 +61,7 @@ class User(Base):
     agreed_to_terms: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     agreed_to_terms_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     terms_version: Mapped[Optional[str]] = mapped_column(String(32), default="2026-06")
+    notification_preferences: Mapped[Optional[dict]] = mapped_column(JSONB)
 
     referrer: Mapped[Optional["User"]] = relationship(
         "User",

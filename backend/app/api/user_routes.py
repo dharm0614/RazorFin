@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,10 @@ from backend.app.auth import get_current_user
 from backend.app.credits_service import get_or_create_credits
 from backend.app.database import get_db
 from backend.app.models import Referral, Subscription, User
+from backend.app.notification_preferences import (
+    NOTIFICATION_TYPES,
+    normalize_preferences,
+)
 
 router = APIRouter(tags=["user"])
 
@@ -34,6 +38,14 @@ class UserProfileResponse(BaseModel):
 
 class UserReferralRequest(BaseModel):
     referral_code: str = Field(min_length=1, max_length=64)
+
+
+class NotificationPreferencesResponse(BaseModel):
+    preferences: dict[str, bool]
+
+
+class NotificationPreferencesUpdateRequest(BaseModel):
+    preferences: dict[str, bool] = Field(default_factory=dict)
 
 
 @router.get("/profile", response_model=UserProfileResponse)
@@ -71,6 +83,34 @@ async def user_profile(
         discount_percentage=sub.discount_percentage if sub else 0.0,
         created_at=user.created_at,
     )
+
+
+@router.get("/notification-preferences", response_model=NotificationPreferencesResponse)
+async def get_notification_preferences(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationPreferencesResponse:
+    row = await db.scalar(select(User).where(User.id == user.id))
+    return NotificationPreferencesResponse(
+        preferences=normalize_preferences(row.notification_preferences if row else None)
+    )
+
+
+@router.patch("/notification-preferences", response_model=NotificationPreferencesResponse)
+async def update_notification_preferences(
+    body: NotificationPreferencesUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationPreferencesResponse:
+    row = await db.scalar(select(User).where(User.id == user.id))
+    current = normalize_preferences(row.notification_preferences if row else None)
+    for key in NOTIFICATION_TYPES:
+        if key in body.preferences:
+            current[key] = bool(body.preferences[key])
+    row.notification_preferences = current
+    await db.commit()
+    await db.refresh(row)
+    return NotificationPreferencesResponse(preferences=current)
 
 
 @router.post("/referral")

@@ -166,9 +166,10 @@ export const NotificationsPermissionModal: React.FC<NotificationsPermissionModal
 
             <View style={{ gap: 12, marginBottom: 32 }}>
               {[
-                { icon: 'document-text-outline' as const, text: 'SEC filing changes detected instantly' },
-                { icon: 'trending-up-outline' as const, text: 'Pre-earnings briefs before every call' },
-                { icon: 'people-outline' as const, text: 'Insider buying and selling activity' },
+                { icon: 'document-text-outline' as const, text: 'Material SEC filing changes in your portfolio' },
+                { icon: 'trending-up-outline' as const, text: 'Pre-earnings briefs 48 hours before reports' },
+                { icon: 'analytics-outline' as const, text: 'Earnings aftermath when results are filed' },
+                { icon: 'people-outline' as const, text: 'Significant insider buying and selling' },
               ].map((item, index) => (
                 <View
                   key={index}

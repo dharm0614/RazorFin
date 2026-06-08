@@ -6,6 +6,7 @@ import {
   navigateToAlertDetail,
   navigateToCompanyProfile,
   navigateToEarningsBrief,
+  navigateToHome,
 } from '../navigation/navigationRef';
 import { syncPushTokensWithBackend } from '../services/notifications';
 
@@ -14,14 +15,50 @@ function handleNotificationData(data: Record<string, unknown>) {
   const alertId = typeof data.alert_id === 'string' ? data.alert_id : null;
   const ticker = typeof data.ticker === 'string' ? data.ticker : null;
 
-  if (type === 'earnings_brief' && ticker) {
-    navigateToEarningsBrief(ticker);
-    return;
+  switch (type) {
+    case 'filing_alert':
+      if (alertId) {
+        navigateToAlertDetail(alertId, ticker ?? undefined);
+        return;
+      }
+      if (ticker) {
+        navigateToCompanyProfile(ticker);
+      }
+      return;
+    case 'earnings_brief':
+    case 'earnings_date_reminder':
+      if (ticker) {
+        navigateToEarningsBrief(ticker);
+      }
+      return;
+    case 'earnings_aftermath':
+      if (ticker) {
+        navigateToCompanyProfile(ticker);
+      }
+      return;
+    case 'insider_alert':
+      if (alertId) {
+        navigateToAlertDetail(alertId, ticker ?? undefined);
+        return;
+      }
+      if (ticker) {
+        navigateToCompanyProfile(ticker);
+      }
+      return;
+    case 'weekly_portfolio_digest':
+      navigateToHome();
+      return;
+    case 'price_target_change':
+    case 'analyst_rating_change':
+    case 'institutional_ownership_change':
+      if (ticker) {
+        navigateToCompanyProfile(ticker);
+      }
+      return;
+    default:
+      break;
   }
-  if (type === 'filing_alert' && ticker) {
-    navigateToCompanyProfile(ticker);
-    return;
-  }
+
   if (alertId) {
     navigateToAlertDetail(alertId, ticker ?? undefined);
     return;

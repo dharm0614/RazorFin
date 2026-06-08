@@ -36,6 +36,7 @@ import type {
   NoteRecord,
   WatchlistItem,
   EarningsAftermathSection,
+  NotificationPreferencesResponse,
 } from './types';
 
 const TOKEN_KEY = 'razorfin_jwt';
@@ -730,6 +731,23 @@ export const user = {
     const { data } = await api.post<ApplyReferralResponse>('/user/referral', {
       referral_code: referralCode,
     });
+    return data;
+  },
+
+  async getNotificationPreferences(): Promise<NotificationPreferencesResponse> {
+    const { data } = await api.get<NotificationPreferencesResponse>(
+      '/user/notification-preferences'
+    );
+    return data;
+  },
+
+  async updateNotificationPreferences(
+    preferences: Record<string, boolean>
+  ): Promise<NotificationPreferencesResponse> {
+    const { data } = await api.patch<NotificationPreferencesResponse>(
+      '/user/notification-preferences',
+      { preferences }
+    );
     return data;
   },
 };

@@ -41,6 +41,10 @@ export interface ApplyReferralResponse {
   discount_percentage?: number;
 }
 
+export interface NotificationPreferencesResponse {
+  preferences: Record<string, boolean>;
+}
+
 export interface RegisterPayload {
   email: string;
   password: string;

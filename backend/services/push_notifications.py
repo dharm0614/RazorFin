@@ -16,6 +16,10 @@ from sqlalchemy import delete, select
 
 from backend.app.database import AsyncSessionLocal
 from backend.app.models import DeviceToken
+from backend.app.notification_preferences import (
+    preference_key_for_push,
+    user_accepts_notification,
+)
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -133,6 +137,8 @@ async def send_push_notification(
     title: str,
     body: str,
     data: dict[str, Any] | None = None,
+    *,
+    notification_type: str | None = None,
 ) -> dict[str, Any]:
     """
     Send push notifications to all registered devices for a user.
@@ -140,6 +146,27 @@ async def send_push_notification(
     """
     payload = data or {}
     ticker = payload.get("ticker", "")
+    push_type = notification_type or (
+        payload.get("type") if isinstance(payload.get("type"), str) else None
+    )
+    preference_key = preference_key_for_push(push_type)
+    if preference_key and not await user_accepts_notification(user_id, preference_key):
+        logger.info(
+            "push skipped user_id=%s ticker=%s type=%s (preference disabled)",
+            user_id,
+            ticker or "-",
+            preference_key,
+        )
+        return {
+            "user_id": str(user_id),
+            "ticker": ticker,
+            "devices": 0,
+            "sent": 0,
+            "failed": 0,
+            "deleted_tokens": 0,
+            "skipped": True,
+            "reason": "preference_disabled",
+        }
 
     async with AsyncSessionLocal() as session:
         result = await session.execute(

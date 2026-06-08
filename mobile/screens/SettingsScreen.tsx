@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -10,7 +10,13 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { subscriptions } from '../api/client';
+import { subscriptions, user as userApi } from '../api/client';
+import {
+  mergeNotificationPreferences,
+  NOTIFICATION_SECTIONS,
+  type NotificationPreferenceKey,
+  type NotificationPreferences,
+} from '../constants/notificationTypes';
 import { PRIVACY_URL, TERMS_URL } from '../config';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
@@ -22,7 +28,7 @@ function Group({ children }: { children: React.ReactNode }) {
   return <View style={styles.group}>{children}</View>;
 }
 
-function Row({
+function ToggleRow({
   label,
   value,
   onChange,
@@ -36,11 +42,14 @@ function Row({
   return (
     <View style={[styles.toggleRow, !last && styles.rowBorder]}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        trackColor={{ false: colors.border, true: colors.accentGreen }}
-      />
+      <View style={styles.switchWrap}>
+        <Switch
+          value={value}
+          onValueChange={onChange}
+          trackColor={{ false: colors.border, true: colors.accentGreen }}
+          ios_backgroundColor={colors.border}
+        />
+      </View>
     </View>
   );
 }
@@ -67,10 +76,42 @@ function LinkRow({
 
 export function SettingsScreen() {
   const { userProfile, logout, refreshUser } = useAuth();
-  const [filingAlerts, setFilingAlerts] = useState(true);
-  const [healthAlerts, setHealthAlerts] = useState(true);
-  const [earningsAlerts, setEarningsAlerts] = useState(true);
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(
+    mergeNotificationPreferences()
+  );
   const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void userApi
+      .getNotificationPreferences()
+      .then((res) => {
+        if (mounted) {
+          setNotificationPrefs(mergeNotificationPreferences(res.preferences));
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setNotificationPrefs(mergeNotificationPreferences());
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const onTogglePreference = useCallback(
+    (key: NotificationPreferenceKey, enabled: boolean) => {
+      setNotificationPrefs((prev) => {
+        const next = { ...prev, [key]: enabled };
+        void userApi.updateNotificationPreferences({ [key]: enabled }).catch(() => {
+          setNotificationPrefs(prev);
+        });
+        return next;
+      });
+    },
+    []
+  );
 
   const onSignOut = () => {
     Alert.alert('Sign out', 'Are you sure?', [
@@ -209,17 +250,23 @@ export function SettingsScreen() {
         </>
       )}
 
-      <Text style={styles.sectionHeader}>Alerts</Text>
-      <Group>
-        <Row label="Filing alerts" value={filingAlerts} onChange={setFilingAlerts} />
-        <Row label="Health score changes" value={healthAlerts} onChange={setHealthAlerts} />
-        <Row
-          label="Earnings brief notifications"
-          value={earningsAlerts}
-          onChange={setEarningsAlerts}
-          last
-        />
-      </Group>
+      <Text style={styles.sectionHeader}>Notifications</Text>
+      {NOTIFICATION_SECTIONS.map((section) => (
+        <React.Fragment key={section.title}>
+          <Text style={styles.subsectionHeader}>{section.title}</Text>
+          <Group>
+            {section.items.map((item, index) => (
+              <ToggleRow
+                key={item.key}
+                label={item.label}
+                value={notificationPrefs[item.key]}
+                onChange={(enabled) => onTogglePreference(item.key, enabled)}
+                last={index === section.items.length - 1}
+              />
+            ))}
+          </Group>
+        </React.Fragment>
+      ))}
 
       <Text style={styles.sectionHeader}>Archive</Text>
       <Group>
@@ -273,6 +320,15 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     marginLeft: spacing.sm,
   },
+  subsectionHeader: {
+    ...typography.caption,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+    marginLeft: spacing.sm,
+  },
   group: {
     backgroundColor: colors.background,
     borderRadius: radius.sm,
@@ -289,8 +345,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 50,
+    minHeight: 52,
+    paddingVertical: 10,
     paddingHorizontal: 16,
+  },
+  switchWrap: {
+    width: 51,
+    height: 31,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
   },
   linkRow: {
     flexDirection: 'row',
@@ -317,7 +381,12 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     marginTop: spacing.sm,
   },
-  rowLabel: { ...typography.body },
+  rowLabel: {
+    ...typography.body,
+    flex: 1,
+    paddingRight: 8,
+    lineHeight: 20,
+  },
   referralRow: {
     flexDirection: 'row',
     alignItems: 'center',
