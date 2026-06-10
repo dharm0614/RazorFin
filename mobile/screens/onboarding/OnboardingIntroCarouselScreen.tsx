@@ -15,10 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { colors, spacing, typography } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
-import { navigationRef } from '../../navigation/navigationRef';
 import type { OnboardingStackParamList } from '../../navigation/types';
 import { completeOnboardingForUser } from '../../utils/completeOnboarding';
-import { isBypassAccountEmail } from '../../utils/reviewer';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'OnboardingIntro'>;
 
@@ -70,13 +68,7 @@ export function OnboardingIntroCarouselScreen({ navigation: _navigation }: Props
     if (!email) {
       return;
     }
-    if (isBypassAccountEmail(email)) {
-      await completeOnboardingForUser(email);
-      return;
-    }
-    if (navigationRef.isReady()) {
-      navigationRef.navigate('PlanSelection', { fromOnboarding: true });
-    }
+    await completeOnboardingForUser(email);
   }, [user?.email]);
 
   const goNext = () => {

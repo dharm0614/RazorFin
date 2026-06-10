@@ -141,6 +141,13 @@ export const auth = {
     );
     return data;
   },
+
+  async deleteAccount(): Promise<{ success: boolean; message: string }> {
+    const { data } = await api.delete<{ success: boolean; message: string }>(
+      '/auth/account'
+    );
+    return data;
+  },
 };
 
 export const portfolio = {

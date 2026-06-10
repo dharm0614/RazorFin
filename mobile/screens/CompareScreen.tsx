@@ -19,7 +19,10 @@ import { useTrial } from '../context/TrialContext';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import type { ChatScreenParams } from '../navigation/chatParams';
 import type { RootStackParamList } from '../navigation/types';
-import { comparisonQuestions } from '../utils/comparisonQuestions';
+import {
+  COMPARE_SUGGESTED_QUESTIONS,
+  comparisonQuestions,
+} from '../utils/comparisonQuestions';
 import { hapticMedium } from '../utils/haptics';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Compare'>;
@@ -393,7 +396,7 @@ export function CompareScreen({ navigation, route }: Props) {
 
         <Text style={styles.sectionLabel}>ASK AI</Text>
         <View style={styles.aiBox}>
-          {SUGGESTED_QUESTIONS.map((q) => (
+          {COMPARE_SUGGESTED_QUESTIONS.map((q) => (
             <TouchableOpacity key={q} style={styles.suggestChip} onPress={() => openCompareChat(q)}>
               <Text style={styles.suggestChipText}>{q}</Text>
             </TouchableOpacity>

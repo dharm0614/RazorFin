@@ -14,7 +14,6 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 
-import { referral } from '../api/client';
 import { TermsModal } from '../components/TermsModal';
 import { COLORS } from '../config';
 import { LIGHT_PLACEHOLDER, LIGHT_TEXT_INPUT } from '../constants/textInput';
@@ -67,8 +66,6 @@ export function RegisterScreen({ navigation }: Props) {
   const [emailError, setEmailError] = useState<'duplicate' | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [showReferralInput, setShowReferralInput] = useState(false);
-  const [referralCode, setReferralCode] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
 
@@ -117,14 +114,6 @@ export function RegisterScreen({ navigation }: Props) {
         date_of_birth: formatDateISO(dateOfBirth),
         agreed_to_terms: true,
       });
-
-      if (referralCode.trim()) {
-        try {
-          await referral.apply(referralCode.trim());
-        } catch (error) {
-          console.log('Referral apply failed:', error);
-        }
-      }
     } catch (error) {
       if (isEmailAlreadyRegisteredError(error)) {
         setEmailError('duplicate');
@@ -241,22 +230,6 @@ export function RegisterScreen({ navigation }: Props) {
         <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
           <Text style={styles.toggle}>{showPassword ? 'Hide' : 'Show'} passwords</Text>
         </TouchableOpacity>
-
-        <TouchableOpacity onPress={() => setShowReferralInput((v) => !v)}>
-          <Text style={styles.referralToggle}>
-            {showReferralInput ? 'Hide referral code' : 'Have a referral code?'}
-          </Text>
-        </TouchableOpacity>
-        {showReferralInput ? (
-          <TextInput
-            style={styles.input}
-            placeholder="RAZOR code (optional)"
-            placeholderTextColor={LIGHT_PLACEHOLDER}
-            autoCapitalize="characters"
-            value={referralCode}
-            onChangeText={setReferralCode}
-          />
-        ) : null}
 
         <Text style={styles.fieldLabel}>Date of birth</Text>
         <TouchableOpacity
@@ -396,11 +369,6 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   toggle: { color: COLORS.primary, textAlign: 'right', marginBottom: 14, fontWeight: '600' },
-  referralToggle: {
-    color: COLORS.primary,
-    fontWeight: '600',
-    marginBottom: 10,
-  },
   dateText: { fontSize: 16, color: AUTH_TEXT, fontWeight: '500' },
   datePicker: {
     backgroundColor: AUTH_SURFACE,

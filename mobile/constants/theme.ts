@@ -4,6 +4,8 @@
 
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
+import { fontSize as responsiveFontSize } from '../utils/responsive';
+
 export const colors = {
   // Core palette
   background: '#0A0A0F',
@@ -122,49 +124,49 @@ const fontFamily = Platform.select({
 export const typography = {
   display: {
     fontFamily,
-    fontSize: 32,
+    fontSize: responsiveFontSize.xlarge,
     fontWeight: '700',
     letterSpacing: -0.5,
     color: colors.textPrimary,
   } satisfies TextStyle,
   headline: {
     fontFamily,
-    fontSize: 24,
+    fontSize: responsiveFontSize.large,
     fontWeight: '700',
     letterSpacing: -0.3,
     color: colors.textPrimary,
   } satisfies TextStyle,
   title: {
     fontFamily,
-    fontSize: 18,
+    fontSize: responsiveFontSize.title,
     fontWeight: '700',
     letterSpacing: -0.2,
     color: colors.textPrimary,
   } satisfies TextStyle,
   body: {
     fontFamily,
-    fontSize: 15,
+    fontSize: responsiveFontSize.body,
     fontWeight: '400',
     letterSpacing: 0,
     color: colors.textPrimary,
   } satisfies TextStyle,
   caption: {
     fontFamily,
-    fontSize: 13,
+    fontSize: responsiveFontSize.small,
     fontWeight: '300',
     letterSpacing: 0.1,
     color: colors.textSecondary,
   } satisfies TextStyle,
   micro: {
     fontFamily,
-    fontSize: 11,
+    fontSize: responsiveFontSize.xs,
     fontWeight: '300',
     letterSpacing: 0.4,
     color: colors.textTertiary,
   } satisfies TextStyle,
   label: {
     fontFamily,
-    fontSize: 10,
+    fontSize: responsiveFontSize.xs,
     fontWeight: '600',
     letterSpacing: 1.2,
     textTransform: 'uppercase',

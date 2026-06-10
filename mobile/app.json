@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.razorfin.app",
-      "buildNumber": "1",
+      "buildNumber": "4",
       "infoPlist": {
         "NSCameraUsageDescription": "RazorFin does not use the camera.",
         "NSPhotoLibraryUsageDescription": "RazorFin does not access your photo library.",

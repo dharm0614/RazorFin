@@ -1,25 +1,20 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  ActivityIndicator,
-  Alert,
+  Linking,
   Modal,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { user as userApi } from '../api/client';
-import { DARK_PLACEHOLDER, DARK_TEXT_INPUT } from '../constants/textInput';
+import { PRIVACY_URL, TERMS_URL } from '../config';
 import { colors, radius, spacing } from '../constants/theme';
-import { useAuth } from '../context/AuthContext';
-import { afterSubscriptionActivated, useTrial } from '../context/TrialContext';
-import { navigationRef } from '../navigation/navigationRef';
 import { PressableScale } from './ui/PressableScale';
+import { fontSize } from '../utils/responsive';
 
 export type TrialPlan = 'gold' | 'platinum';
 
@@ -41,45 +36,6 @@ export function TrialBottomSheet({
   onDismiss,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { refreshUser } = useAuth();
-  const { completeTrialAndResume } = useTrial();
-  const [referralInput, setReferralInput] = useState('');
-  const [applyingCode, setApplyingCode] = useState(false);
-
-  const onStartTrialPress = async () => {
-    const code = referralInput.trim();
-    if (code) {
-      setApplyingCode(true);
-      try {
-        const result = await userApi.applyReferral(code);
-        if (result.platinum_access_granted && result.skip_card_entry) {
-          onDismiss();
-          await afterSubscriptionActivated(refreshUser, completeTrialAndResume);
-          if (navigationRef.isReady()) {
-            navigationRef.reset({
-              index: 0,
-              routes: [{ name: 'Main' }],
-            });
-          }
-          Alert.alert(
-            'Full Platinum access activated',
-            'Welcome to RazorFin.'
-          );
-          return;
-        }
-      } catch {
-        Alert.alert(
-          'Invalid code',
-          'That referral code could not be applied. Check the code and try again.'
-        );
-        setApplyingCode(false);
-        return;
-      } finally {
-        setApplyingCode(false);
-      }
-    }
-    onStartTrial();
-  };
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
@@ -107,6 +63,7 @@ export function TrialBottomSheet({
               title="RazorFin Gold"
               price="$19.99"
               period="/month"
+              detail="14-day free trial"
               selected={selectedPlan === 'gold'}
               onPress={() => onSelectPlan('gold')}
             />
@@ -114,35 +71,34 @@ export function TrialBottomSheet({
               title="RazorFin Platinum"
               price="$49.99"
               period="/month"
+              detail="14-day free trial"
               selected={selectedPlan === 'platinum'}
               onPress={() => onSelectPlan('platinum')}
             />
           </View>
 
-          <TextInput
-            style={styles.referralInput}
-            value={referralInput}
-            onChangeText={setReferralInput}
-            placeholder="Referral or creator code (optional)"
-            placeholderTextColor={DARK_PLACEHOLDER}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <View style={styles.legalLinks}>
+            <TouchableOpacity
+              onPress={() => void Linking.openURL(TERMS_URL)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.legalLinkText}>Terms of Service</Text>
+            </TouchableOpacity>
+            <Text style={styles.legalDivider}>·</Text>
+            <TouchableOpacity
+              onPress={() => void Linking.openURL(PRIVACY_URL)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.legalLinkText}>Privacy Policy</Text>
+            </TouchableOpacity>
+          </View>
 
-          <PressableScale
-            style={styles.cta}
-            onPress={onStartTrialPress}
-            disabled={applyingCode}
-          >
-            {applyingCode ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <Text style={styles.ctaText}>Start Free Trial</Text>
-            )}
+          <PressableScale style={styles.cta} onPress={onStartTrial}>
+            <Text style={styles.ctaText}>Start Free Trial</Text>
           </PressableScale>
 
           <Text style={styles.disclaimer}>
-            Your trial starts today. Cancel anytime before day 14.
+            Your trial starts today. Cancel anytime before day 14. Subscriptions auto-renew monthly.
           </Text>
 
           <TouchableOpacity onPress={onSignIn} hitSlop={12}>
@@ -158,12 +114,14 @@ function PlanCard({
   title,
   price,
   period,
+  detail,
   selected,
   onPress,
 }: {
   title: string;
   price: string;
   period: string;
+  detail: string;
   selected: boolean;
   onPress: () => void;
 }) {
@@ -180,6 +138,7 @@ function PlanCard({
         <Text style={styles.planPrice}>{price}</Text>
         <Text style={styles.planPeriod}>{period}</Text>
       </View>
+      <Text style={styles.planDetail}>{detail}</Text>
     </PressableScale>
   );
 }
@@ -210,28 +169,28 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   headline: {
-    fontSize: 22,
+    fontSize: fontSize.title,
     fontWeight: '700',
     color: colors.textPrimary,
     textAlign: 'center',
     marginBottom: spacing.sm,
   },
   subtitle: {
-    fontSize: 14,
+    fontSize: fontSize.body,
     color: colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 22,
     marginBottom: spacing.xl,
     paddingHorizontal: spacing.sm,
   },
   planRow: {
     flexDirection: 'row',
     gap: spacing.md,
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   planCard: {
     flex: 1,
-    height: 100,
+    minHeight: 110,
     borderRadius: radius.md,
     borderWidth: 2,
     borderColor: colors.border,
@@ -244,7 +203,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0fdf4',
   },
   planTitle: {
-    fontSize: 13,
+    fontSize: fontSize.small,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.sm,
@@ -254,24 +213,36 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
   },
   planPrice: {
-    fontSize: 22,
+    fontSize: fontSize.title,
     fontWeight: '800',
     color: colors.primaryDark,
   },
   planPeriod: {
-    fontSize: 12,
+    fontSize: fontSize.small,
     color: colors.textTertiary,
     marginLeft: 2,
   },
-  referralInput: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 15,
+  planDetail: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
+  },
+  legalLinks: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 20,
     marginBottom: spacing.md,
-    ...DARK_TEXT_INPUT,
+    paddingHorizontal: spacing.lg,
+  },
+  legalLinkText: {
+    color: '#3B82F6',
+    fontSize: fontSize.small,
+    textDecorationLine: 'underline',
+  },
+  legalDivider: {
+    color: '#4B5563',
+    fontSize: fontSize.small,
   },
   cta: {
     height: 52,
@@ -282,18 +253,18 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   ctaText: {
-    fontSize: 17,
+    fontSize: fontSize.medium,
     fontWeight: '700',
     color: colors.white,
   },
   disclaimer: {
-    fontSize: 12,
+    fontSize: fontSize.small,
     color: colors.textTertiary,
     textAlign: 'center',
     marginBottom: spacing.lg,
   },
   signInLink: {
-    fontSize: 14,
+    fontSize: fontSize.body,
     color: colors.primaryDark,
     fontWeight: '600',
     textAlign: 'center',

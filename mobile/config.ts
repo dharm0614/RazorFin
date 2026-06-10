@@ -10,8 +10,8 @@ const DEVELOPMENT_API_URL = PRODUCTION_API_URL;
 /** Production Railway URL for release/App Store builds; local IP in `__DEV__` only */
 export const API_BASE_URL = __DEV__ ? DEVELOPMENT_API_URL : PRODUCTION_API_URL;
 
-export const TERMS_URL = 'https://razorfin.app/terms';
-export const PRIVACY_URL = 'https://razorfin.app/privacy';
+export const TERMS_URL = `${PRODUCTION_API_URL}/terms`;
+export const PRIVACY_URL = `${PRODUCTION_API_URL}/privacy`;
 
 export const APP_VERSION = '1.0.0';
 

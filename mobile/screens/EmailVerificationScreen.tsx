@@ -52,10 +52,10 @@ export function EmailVerificationScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Verify your email</Text>
+      <Text style={styles.body}>We sent a verification email to:</Text>
+      <Text style={styles.email}>{user?.email ?? 'your address'}</Text>
       <Text style={styles.body}>
-        We sent a verification email to{' '}
-        <Text style={styles.email}>{user?.email ?? 'your address'}</Text>. Check your
-        inbox and click the link to continue.
+        Check your inbox and click the link to continue.
       </Text>
 
       <TouchableOpacity style={styles.btn} onPress={onResend} disabled={resending}>
@@ -94,8 +94,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: { fontSize: 26, fontWeight: '700', color: COLORS.primary, marginBottom: 16 },
-  body: { fontSize: 16, color: COLORS.gray600, lineHeight: 24, marginBottom: 32 },
-  email: { fontWeight: '700', color: COLORS.text },
+  body: {
+    fontSize: 16,
+    color: COLORS.gray600,
+    lineHeight: 24,
+    marginBottom: 8,
+    textAlign: 'left',
+  },
+  email: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 16,
+    textAlign: 'left',
+  },
   btn: {
     backgroundColor: COLORS.primary,
     padding: 16,

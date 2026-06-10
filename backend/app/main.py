@@ -32,6 +32,7 @@ from backend.app.api import (
 from backend.app.redis_client import close_redis
 
 API_VERSION = "1.0.0"
+LEGAL_DIR = Path(__file__).resolve().parent / "static" / "legal"
 
 
 async def _run_startup() -> None:

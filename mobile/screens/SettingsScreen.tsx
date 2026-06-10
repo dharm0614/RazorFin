@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { subscriptions, user as userApi } from '../api/client';
+import { auth, subscriptions, user as userApi } from '../api/client';
 import {
   mergeNotificationPreferences,
   NOTIFICATION_SECTIONS,
@@ -80,6 +83,8 @@ export function SettingsScreen() {
     mergeNotificationPreferences()
   );
   const [restoring, setRestoring] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -303,6 +308,48 @@ export function SettingsScreen() {
           <Text style={[styles.dangerText, styles.dangerOutlineText]}>Cancel Subscription</Text>
         </PressableScale>
       </Group>
+
+      <TouchableOpacity
+        onPress={() => setShowDeleteModal(true)}
+        style={styles.deleteAccountBtn}
+        activeOpacity={0.75}
+      >
+        <Text style={styles.deleteAccountText}>Delete Account</Text>
+      </TouchableOpacity>
+
+      <Modal visible={showDeleteModal} transparent animationType="fade">
+        <View style={styles.deleteModalOverlay}>
+          <View style={styles.deleteModalCard}>
+            <Text style={styles.deleteModalTitle}>Delete Account</Text>
+            <Text style={styles.deleteModalBody}>
+              This will permanently delete your account, all portfolio data, notes, investment
+              theses, and cancel your subscription. This cannot be undone.
+              {Platform.OS === 'ios'
+                ? ' If you subscribed through Apple, also cancel in iPhone Settings → Subscriptions.'
+                : ''}
+            </Text>
+            <TouchableOpacity
+              onPress={() => void handleDeleteAccount()}
+              style={styles.deleteConfirmBtn}
+              activeOpacity={0.8}
+              disabled={deletingAccount}
+            >
+              {deletingAccount ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.deleteConfirmText}>Yes, Delete My Account</Text>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowDeleteModal(false)}
+              style={styles.deleteCancelBtn}
+              disabled={deletingAccount}
+            >
+              <Text style={styles.deleteCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -463,5 +510,69 @@ const styles = StyleSheet.create({
   },
   dangerOutlineText: {
     color: colors.danger,
+  },
+  deleteAccountBtn: {
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: 32,
+  },
+  deleteAccountText: {
+    color: colors.danger,
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  deleteModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  deleteModalCard: {
+    backgroundColor: colors.cardBackground,
+    borderRadius: 20,
+    padding: 28,
+    width: '100%',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 68, 68, 0.2)',
+  },
+  deleteModalTitle: {
+    color: colors.textPrimary,
+    fontSize: 20,
+    fontWeight: '700',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  deleteModalBody: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: 'center',
+    marginBottom: 28,
+  },
+  deleteConfirmBtn: {
+    backgroundColor: colors.danger,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginBottom: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  deleteConfirmText: {
+    color: colors.white,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  deleteCancelBtn: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  deleteCancelText: {
+    color: colors.textSecondary,
+    fontSize: 15,
   },
 });

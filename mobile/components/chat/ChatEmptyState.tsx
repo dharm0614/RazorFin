@@ -67,8 +67,16 @@ const SUBTITLES: Record<string, string> = {
     'I combine your portfolio data, SEC filings, and comprehensive financial knowledge to give you the best possible answers.',
 };
 
-export function ChatEmptyState({ contextType, onSelect }: Props) {
-  const qs = QUESTIONS[contextType] ?? QUESTIONS.general;
+function resolveQuestions(contextType: string, suggestedQuestions?: string[]): string[] {
+  if (suggestedQuestions?.length) {
+    return suggestedQuestions;
+  }
+  const key = contextType === 'comparison' ? 'compare' : contextType;
+  return QUESTIONS[key] ?? QUESTIONS.general;
+}
+
+export function ChatEmptyState({ contextType, onSelect, suggestedQuestions }: Props) {
+  const qs = resolveQuestions(contextType, suggestedQuestions);
   const subtitle =
     SUBTITLES[contextType] ??
     'I combine your portfolio data, SEC filings, and comprehensive financial knowledge to give you the best possible answers.';

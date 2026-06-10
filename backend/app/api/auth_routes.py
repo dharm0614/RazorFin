@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.account_deletion import delete_user_account
 from backend.app.auth import (
     create_access_token,
     get_current_user,
@@ -463,6 +464,20 @@ async def register_device(
         )
     await db.commit()
     return RegisterDeviceResponse(success=True, message="Device registered")
+
+
+@router.delete("/account")
+async def delete_account(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool | str]:
+    """Permanently delete user account and all associated data."""
+    user = await db.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    await delete_user_account(db, user)
+    return {"success": True, "message": "Account permanently deleted"}
 
 
 @router.get("/verify-email")

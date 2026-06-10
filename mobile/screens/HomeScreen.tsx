@@ -10,7 +10,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { Calendar, Bell, Plus, Settings } from 'lucide-react-native';
@@ -47,12 +46,17 @@ import {
   isPlaidBannerDismissed,
   setPlaidBannerDismissed,
 } from '../utils/plaidBannerStorage';
+import {
+  clearLegacyNotificationsPromptFlag,
+  hasSeenNotificationsPrompt,
+} from '../utils/notificationPromptStorage';
+import { subscribeOnboardingCompleted } from '../utils/onboardingGate';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Home'>;
 
 export function HomeScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { user, userProfile, isPlaidConnected, refreshUser } = useAuth();
+  const { user, userProfile, isEmailVerified, isPlaidConnected, refreshUser } = useAuth();
   const { requireTrial } = useTrial();
   const { openPlaidLink, linking: plaidLinking } = usePlaidLink();
   const [holdings, setHoldings] = useState<Holding[]>([]);
@@ -68,30 +72,59 @@ export function HomeScreen({ navigation }: Props) {
   const [plaidBannerDismissed, setPlaidBannerDismissedState] = useState(false);
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
 
-  useEffect(() => {
+  const scheduleNotificationsPrompt = useCallback(() => {
+    const email = user?.email;
+    if (!email || !isEmailVerified) {
+      return () => undefined;
+    }
+
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const checkNotificationsPrompt = async () => {
+    let cancelled = false;
+
+    void (async () => {
       try {
-        const shown = await AsyncStorage.getItem('notifications_prompt_shown');
-        if (!shown) {
-          timer = setTimeout(() => {
-            setShowNotificationsModal(true);
-          }, 1500);
+        await clearLegacyNotificationsPromptFlag();
+        const seen = await hasSeenNotificationsPrompt(email);
+        if (cancelled || seen) {
+          return;
         }
+        timer = setTimeout(() => {
+          if (!cancelled) {
+            setShowNotificationsModal(true);
+          }
+        }, 1500);
       } catch {
         // ignore storage errors
       }
-    };
-    void checkNotificationsPrompt();
+    })();
+
     return () => {
-      if (timer) clearTimeout(timer);
+      cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
-  }, []);
+  }, [user?.email, isEmailVerified]);
+
+  useEffect(() => scheduleNotificationsPrompt(), [scheduleNotificationsPrompt]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return scheduleNotificationsPrompt();
+    }, [scheduleNotificationsPrompt])
+  );
+
+  useEffect(() => {
+    return subscribeOnboardingCompleted(() => {
+      scheduleNotificationsPrompt();
+    });
+  }, [scheduleNotificationsPrompt]);
 
   const notificationsModal = (
     <NotificationsPermissionModal
       visible={showNotificationsModal}
       onDismiss={() => setShowNotificationsModal(false)}
+      userEmail={user?.email}
     />
   );
 
@@ -185,12 +218,18 @@ export function HomeScreen({ navigation }: Props) {
     }
   };
 
-  const onConnectPlaid = async () => {
+  const onConnectPlaid = () => {
     void hapticMedium();
-    const ok = await openPlaidLink();
-    if (ok) {
-      await refreshUser();
-      await load();
+    if (
+      !requireTrial(async () => {
+        const ok = await openPlaidLink();
+        if (ok) {
+          await refreshUser();
+          await load();
+        }
+      })
+    ) {
+      return;
     }
   };
 
@@ -246,12 +285,18 @@ export function HomeScreen({ navigation }: Props) {
   };
 
   const openChat = () => {
-    navigation.navigate('Chat', {
-      ticker: 'PORTFOLIO',
-      autoFocus: true,
-      contextType: 'portfolio',
-      filingLabel: 'Portfolio',
-    });
+    if (
+      !requireTrial(() => {
+        navigation.navigate('Chat', {
+          ticker: 'PORTFOLIO',
+          autoFocus: true,
+          contextType: 'portfolio',
+          filingLabel: 'Portfolio',
+        });
+      })
+    ) {
+      return;
+    }
   };
 
   const showPlaidBanner =

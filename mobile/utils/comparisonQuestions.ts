@@ -1,11 +1,11 @@
-export function comparisonQuestions(tickers: string[]): string[] {
-  if (tickers.length < 2) return [];
-  return [
-    `Which of ${tickers.join(' or ')} has stronger revenue growth?`,
-    `Compare margins and profitability between ${tickers.join(' and ')}`,
-    `Which has better insider buying signals right now?`,
-    `Which looks more attractive on valuation?`,
-    `What are the biggest risks in each company's latest filing?`,
-    `Which would you buy today and why?`,
-  ];
+/** Suggested questions shown on Compare screen and Compare → Ask AI empty state. */
+export const COMPARE_SUGGESTED_QUESTIONS = [
+  'How do these companies compare on profitability?',
+  'Which has the strongest insider buying?',
+  'Which looks most attractive based on valuation?',
+  'Which has the most concerning recent filing language?',
+] as const;
+
+export function comparisonQuestions(_tickers: string[]): string[] {
+  return [...COMPARE_SUGGESTED_QUESTIONS];
 }

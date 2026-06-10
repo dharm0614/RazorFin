@@ -7,21 +7,21 @@ import {
   Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
 import { syncPushTokensWithBackend } from '../services/notifications';
-
-const NOTIFICATIONS_PROMPT_KEY = 'notifications_prompt_shown';
+import { markNotificationsPromptShown } from '../utils/notificationPromptStorage';
 
 interface NotificationsPermissionModalProps {
   visible: boolean;
   onDismiss: () => void;
+  userEmail?: string | null;
 }
 
 export const NotificationsPermissionModal: React.FC<NotificationsPermissionModalProps> = ({
   visible,
   onDismiss,
+  userEmail,
 }) => {
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -47,7 +47,9 @@ export const NotificationsPermissionModal: React.FC<NotificationsPermissionModal
   }, [visible, scaleAnim, opacityAnim]);
 
   const markPromptShown = async () => {
-    await AsyncStorage.setItem(NOTIFICATIONS_PROMPT_KEY, 'true');
+    if (userEmail?.trim()) {
+      await markNotificationsPromptShown(userEmail);
+    }
   };
 
   const handleTurnOn = async () => {

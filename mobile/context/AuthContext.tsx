@@ -16,6 +16,7 @@ import {
 } from '../api/client';
 import type { MeResponse, RegisterPayload, UserProfile } from '../api/types';
 import { syncPushTokensWithBackend } from '../services/notifications';
+import { clearNotificationsPromptForUser } from '../utils/notificationPromptStorage';
 import { emitOnboardingCompleted } from '../utils/onboardingGate';
 import {
   clearOnboardingCompleted,
@@ -99,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (payload: RegisterPayload) => {
       const result = await auth.register(payload);
       await clearOnboardingCompleted(payload.email);
+      await clearNotificationsPromptForUser(payload.email);
       await setStoredToken(result.access_token);
       setToken(result.access_token);
       try {
