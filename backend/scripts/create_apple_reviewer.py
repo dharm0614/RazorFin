@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import string
 import uuid
@@ -15,7 +16,16 @@ from backend.app.database import AsyncSessionLocal
 from backend.app.models import Credit, Holding, Portfolio, Subscription, User
 from backend.app.reviewer import APPLE_REVIEWER_EMAIL
 
-REVIEWER_PASSWORD = "REMOVED"
+
+def _reviewer_password() -> str:
+    """Read REVIEWER_PASSWORD. Importing backend.app.auth loads .env through config.py."""
+    password = os.environ.get("REVIEWER_PASSWORD", "").strip()
+    if not password:
+        raise SystemExit(
+            "REVIEWER_PASSWORD is not set. Add it to .env or the environment before running this script."
+        )
+    return password
+
 
 DEMO_HOLDINGS = [
     ("AAPL", "Apple Inc."),
@@ -34,6 +44,7 @@ def _referral_code() -> str:
 
 async def create_reviewer() -> None:
     email = APPLE_REVIEWER_EMAIL
+    reviewer_password = _reviewer_password()
     period_end = datetime(2099, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
 
     async with AsyncSessionLocal() as session:
@@ -44,7 +55,7 @@ async def create_reviewer() -> None:
                 email=email,
                 first_name="Apple",
                 last_name="Reviewer",
-                password_hash=hash_password(REVIEWER_PASSWORD),
+                password_hash=hash_password(reviewer_password),
                 email_verified=True,
                 email_verification_token=None,
                 subscription_status="active",
@@ -54,7 +65,7 @@ async def create_reviewer() -> None:
             session.add(user)
             await session.flush()
         else:
-            user.password_hash = hash_password(REVIEWER_PASSWORD)
+            user.password_hash = hash_password(reviewer_password)
             user.email_verified = True
             user.email_verification_token = None
             user.subscription_status = "active"
@@ -123,7 +134,7 @@ async def create_reviewer() -> None:
 
     print("Apple reviewer account created successfully")
     print(f"Email: {email}")
-    print(f"Password: {REVIEWER_PASSWORD}")
+    print("Password: loaded from REVIEWER_PASSWORD")
     print("Plan: Platinum")
     print("Verified: Yes")
     print("Expires: Never")
