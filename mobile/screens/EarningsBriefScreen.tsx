@@ -17,6 +17,7 @@ import { Bot, ChevronDown, ChevronLeft } from 'lucide-react-native';
 import { companies } from '../api/client';
 import type { EarningsBrief, EarningsBriefSection, Receipt } from '../api/types';
 import { formatApiError } from '../utils/apiErrors';
+import { chunkHighlightRange } from '../utils/chunkHighlightRange';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -267,6 +268,17 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
       )
     : null;
 
+  const receiptText = selectedReceipt?.chunk_raw_text ?? '';
+  const receiptHighlight = selectedReceipt
+    ? chunkHighlightRange({
+        textLength: receiptText.length,
+        chunkCharStart: selectedReceipt.char_start,
+        chunkCharEnd: selectedReceipt.char_end,
+        sentenceCharStart: selectedReceipt.sentence_char_start,
+        sentenceCharEnd: selectedReceipt.sentence_char_end,
+      })
+    : null;
+
   return (
     <>
       <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: spacing['3xl'] }}>
@@ -309,9 +321,9 @@ export function EarningsBriefScreen({ route, navigation }: Props) {
             <Text style={styles.sheetTitle}>{selectedReceipt?.section_name}</Text>
             {selectedReceipt ? (
               <HighlightedText
-                text={selectedReceipt.chunk_raw_text}
-                highlightStart={selectedReceipt.sentence_char_start}
-                highlightEnd={selectedReceipt.sentence_char_end}
+                text={receiptText}
+                highlightStart={receiptHighlight?.start ?? 0}
+                highlightEnd={receiptHighlight?.end ?? 0}
                 style={styles.sheetBody}
                 dimSurrounding
               />

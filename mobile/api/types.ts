@@ -198,6 +198,8 @@ export interface Receipt {
   sentence_text: string;
   sentence_char_start: number;
   sentence_char_end: number;
+  char_start?: number | null;
+  char_end?: number | null;
 }
 
 export interface TranscriptContentChunk {

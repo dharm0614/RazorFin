@@ -47,6 +47,8 @@ class ReceiptItem(BaseModel):
     sentence_text: str
     sentence_char_start: int
     sentence_char_end: int
+    char_start: Optional[int] = None
+    char_end: Optional[int] = None
     filing_id: Optional[str] = None
     transcript_id: Optional[str] = None
     ticker: Optional[str] = None
