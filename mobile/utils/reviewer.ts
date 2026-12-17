@@ -6,8 +6,8 @@ function extraReviewerEmails(): string[] {
   const raw = process.env.EXPO_PUBLIC_REVIEWER_EMAILS ?? '';
   return raw
     .split(',')
-    .map((part) => part.trim().toLowerCase())
-    .filter((part) => part.length > 0);
+    .map((part: string) => part.trim().toLowerCase())
+    .filter((part: string) => part.length > 0);
 }
 
 export const EMAIL_VERIFIED_DEEP_LINK = 'razorfin://email-verified';
