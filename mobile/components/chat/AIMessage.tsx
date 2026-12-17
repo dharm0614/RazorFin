@@ -157,7 +157,7 @@ const markdownStyles = StyleSheet.create({
 export type AIMessageProps = {
   content: string;
   isStreaming?: boolean;
-  onCitationPress?: (filingId: string, sectionName: string) => void;
+  onCitationPress?: (filingId: string, sectionName: string, nearbyText?: string) => void;
 };
 
 export function AIMessage({ content, isStreaming = false, onCitationPress }: AIMessageProps) {
@@ -178,7 +178,20 @@ export function AIMessage({ content, isStreaming = false, onCitationPress }: AIM
               return (
                 <TouchableOpacity
                   key={`cite-${index}`}
-                  onPress={() => onCitationPress?.(part.filingId, part.sectionSlug)}
+                  onPress={() =>
+                    onCitationPress?.(
+                      part.filingId,
+                      part.sectionSlug,
+                      parts
+                        .slice(0, index)
+                        .filter(
+                          (item): item is { type: 'text'; content: string } => item.type === 'text'
+                        )
+                        .map((item) => item.content)
+                        .join('\n')
+                        .slice(-800)
+                    )
+                  }
                   activeOpacity={0.7}
                   style={styles.citeChip}
                 >

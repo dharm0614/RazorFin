@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models import Chunk, Company, Filing
 from backend.app.pinecone_client import VECTOR_DIMENSION, get_index
+from backend.app.rag.highlight_span import display_chunk_span
 
 
 async def _chunks_from_pinecone(filing_id: UUID, ticker: str) -> list[dict]:
@@ -88,15 +89,23 @@ async def filing_content_payload(
     company_name = company.company_name if company else filing.ticker
 
     if chunks:
-        section_list = [
-            {
-                "text": (c.raw_text or "").strip(),
+        section_list = []
+        for i, c in enumerate(chunks):
+            text, char_start, char_end = display_chunk_span(
+                c.raw_text, c.char_start, c.char_end
+            )
+            if not text:
+                continue
+            item = {
+                "text": text,
                 "section": c.section_name or "General",
                 "index": c.chunk_index if c.chunk_index is not None else i,
             }
-            for i, c in enumerate(chunks)
-            if (c.raw_text or "").strip()
-        ]
+            if char_start is not None:
+                item["char_start"] = char_start
+                if char_end is not None:
+                    item["char_end"] = char_end
+            section_list.append(item)
         filing_text = "\n\n".join(s["text"] for s in section_list)
     elif fallback:
         section_list = fallback

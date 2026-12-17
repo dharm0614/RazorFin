@@ -10,6 +10,12 @@ export type CompanyProfileParams = {
   fromScreen?: CompanyProfileFromScreen;
 };
 
+/** Document offsets of the sentence a chat receipt cited. */
+export type CitedSentenceParams = {
+  sentenceCharStart?: number;
+  sentenceCharEnd?: number;
+};
+
 export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
@@ -22,33 +28,45 @@ export type HomeStackParamList = {
   Home: undefined;
   CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
-  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string } & CitedSentenceParams;
   Chat: ChatScreenParams;
   EarningsBrief: { ticker: string };
-  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
+  TranscriptDetail: {
+    ticker: string;
+    transcriptId: string;
+    highlightSection?: string;
+  } & CitedSentenceParams;
 };
 
 export type WatchlistStackParamList = {
   WatchlistMain: undefined;
   CompanyProfile: CompanyProfileParams;
-  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string } & CitedSentenceParams;
   Chat: ChatScreenParams;
-  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
+  TranscriptDetail: {
+    ticker: string;
+    transcriptId: string;
+    highlightSection?: string;
+  } & CitedSentenceParams;
 };
 
 export type SearchStackParamList = {
   SearchMain: undefined;
   CompanyProfile: CompanyProfileParams;
   AlertDetail: { alertId: string; ticker?: string };
-  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string } & CitedSentenceParams;
   Chat: ChatScreenParams;
-  TranscriptDetail: { ticker: string; transcriptId: string; highlightSection?: string };
+  TranscriptDetail: {
+    ticker: string;
+    transcriptId: string;
+    highlightSection?: string;
+  } & CitedSentenceParams;
 };
 
 export type ChatStackParamList = {
   ChatHub: undefined;
   Chat: ChatScreenParams;
-  FilingDetail: { ticker?: string; filingId: string; highlight?: string };
+  FilingDetail: { ticker?: string; filingId: string; highlight?: string } & CitedSentenceParams;
 };
 
 export type MainTabParamList = {

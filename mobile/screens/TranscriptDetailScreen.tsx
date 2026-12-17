@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -9,16 +9,20 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { companies } from '../api/client';
-import type { TranscriptDetail, TranscriptTurn } from '../api/types';
+import { companies, transcripts } from '../api/client';
+import type { TranscriptContentChunk, TranscriptDetail, TranscriptTurn } from '../api/types';
+import { HighlightedText } from '../components/HighlightedText';
 import { PressableScale } from '../components/ui/PressableScale';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import { chunkHighlightRange, type ChunkHighlightRange } from '../utils/chunkHighlightRange';
 import { hapticMedium } from '../utils/haptics';
 
 type TranscriptDetailParams = {
   ticker: string;
   transcriptId: string;
   highlightSection?: string;
+  sentenceCharStart?: number;
+  sentenceCharEnd?: number;
 };
 
 type Props = {
@@ -30,6 +34,22 @@ type Props = {
 };
 
 type Tab = 'prepared' | 'qa';
+
+function sentenceRangeForChunk(
+  chunk: TranscriptContentChunk,
+  sentenceCharStart?: number,
+  sentenceCharEnd?: number
+): ChunkHighlightRange | null {
+  if (typeof sentenceCharStart !== 'number' || typeof sentenceCharEnd !== 'number') return null;
+  if (typeof chunk.char_start !== 'number') return null;
+  return chunkHighlightRange({
+    textLength: chunk.text.length,
+    chunkCharStart: chunk.char_start,
+    chunkCharEnd: chunk.char_end,
+    sentenceCharStart,
+    sentenceCharEnd,
+  });
+}
 
 function turnMatchesTab(sectionName: string | null | undefined, tab: Tab): boolean {
   const s = (sectionName || '').toLowerCase().replace(/_/g, ' ');
@@ -66,9 +86,16 @@ function turnsForTab(detail: TranscriptDetail, tab: Tab): TranscriptTurn[] {
 
 export function TranscriptDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { ticker, transcriptId, highlightSection } = route.params;
+  const { ticker, transcriptId, highlightSection, sentenceCharStart, sentenceCharEnd } =
+    route.params;
+  const wantsSentence =
+    typeof sentenceCharStart === 'number' && typeof sentenceCharEnd === 'number';
   const [detail, setDetail] = useState<TranscriptDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [contentChunks, setContentChunks] = useState<TranscriptContentChunk[] | null>(null);
+  const [contentLoading, setContentLoading] = useState(wantsSentence);
+  const scrollRef = useRef<ScrollView>(null);
+  const chunkOffsets = useRef<Record<number, number>>({});
   const initialTab: Tab =
     highlightSection && /qa/i.test(highlightSection) ? 'qa' : 'prepared';
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -84,6 +111,48 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
       }
     })();
   }, [ticker, transcriptId]);
+
+  useEffect(() => {
+    if (!wantsSentence) {
+      setContentChunks(null);
+      setContentLoading(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        setContentLoading(true);
+        const content = await transcripts.getContent(transcriptId);
+        if (!cancelled) setContentChunks(content.chunks ?? []);
+      } catch {
+        if (!cancelled) setContentChunks(null);
+      } finally {
+        if (!cancelled) setContentLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [transcriptId, wantsSentence]);
+
+  const citedIndex = useMemo(() => {
+    if (!contentChunks?.length) return -1;
+    return contentChunks.findIndex(
+      (chunk) => sentenceRangeForChunk(chunk, sentenceCharStart, sentenceCharEnd) != null
+    );
+  }, [contentChunks, sentenceCharStart, sentenceCharEnd]);
+
+  const showCitedChunks = wantsSentence && citedIndex >= 0 && contentChunks != null;
+
+  useEffect(() => {
+    if (!showCitedChunks || citedIndex < 0 || loading || contentLoading) return;
+    const y = chunkOffsets.current[citedIndex];
+    if (y == null) return;
+    const t = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: true });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [showCitedChunks, citedIndex, loading, contentLoading, contentChunks]);
 
   const turns = useMemo(
     () => (detail ? turnsForTab(detail, tab) : []),
@@ -101,7 +170,7 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
     });
   };
 
-  if (loading) {
+  if (loading || (wantsSentence && contentLoading)) {
     return (
       <View style={[styles.centered, styles.flex]}>
         <ActivityIndicator size="large" color={colors.accentGreen} />
@@ -137,6 +206,7 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -148,6 +218,42 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
           </Text>
         </View>
 
+        {showCitedChunks && contentChunks ? (
+          <>
+            <Text style={styles.citedLabel}>Cited sentence</Text>
+            {contentChunks.map((chunk, index) => {
+              const range = sentenceRangeForChunk(chunk, sentenceCharStart, sentenceCharEnd);
+              const sectionLabel = (chunk.section || 'Transcript').replace(/_/g, ' ');
+              return (
+                <View
+                  key={`chunk-${chunk.index}-${index}`}
+                  onLayout={(e) => {
+                    chunkOffsets.current[index] = e.nativeEvent.layout.y;
+                  }}
+                  style={[styles.turnCard, index === citedIndex && styles.turnCardCited]}
+                >
+                  {chunk.speaker_name ? (
+                    <Text style={styles.speaker}>{chunk.speaker_name}</Text>
+                  ) : null}
+                  <Text style={styles.speakerTitle}>{sectionLabel}</Text>
+                  {range ? (
+                    <HighlightedText
+                      text={chunk.text}
+                      highlightStart={range.start}
+                      highlightEnd={range.end}
+                      style={styles.turnText}
+                    />
+                  ) : (
+                    <Text style={styles.turnText} selectable>
+                      {chunk.text}
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
+          </>
+        ) : (
+          <>
         <View style={styles.tabs}>
           <PressableScale
             style={[styles.tab, tab === 'prepared' && styles.tabActive]}
@@ -194,6 +300,8 @@ export function TranscriptDetailScreen({ route, navigation }: Props) {
             <Text style={styles.askAiBtnText}>Ask AI about this section</Text>
           </PressableScale>
         ) : null}
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -271,6 +379,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   tabTextActive: { color: colors.white },
+  citedLabel: {
+    ...typography.micro,
+    fontWeight: '600',
+    color: colors.textTertiary,
+    letterSpacing: 0.5,
+    marginHorizontal: spacing.base,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+    textTransform: 'uppercase',
+  },
   turnCard: {
     marginHorizontal: spacing.base,
     marginBottom: spacing.md,
@@ -279,6 +397,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardBackground,
     borderWidth: 1,
     borderColor: colors.borderLight,
+  },
+  turnCardCited: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accentGreen,
+    backgroundColor: colors.receiptCurrentBg,
   },
   speaker: {
     fontSize: 15,

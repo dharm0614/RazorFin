@@ -207,6 +207,8 @@ export interface TranscriptContentChunk {
   section: string;
   index: number;
   speaker_name?: string | null;
+  char_start?: number | null;
+  char_end?: number | null;
 }
 
 export interface TranscriptContent {
@@ -228,6 +230,8 @@ export interface FilingContentChunk {
   text: string;
   section: string;
   index: number;
+  char_start?: number | null;
+  char_end?: number | null;
 }
 
 export interface FilingContent {

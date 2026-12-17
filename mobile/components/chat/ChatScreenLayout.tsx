@@ -19,6 +19,7 @@ import { AIMessage } from './AIMessage';
 import { AILoadingMessage } from './AILoadingMessage';
 import { ChatEmptyState } from './ChatEmptyState';
 import { UserMessage } from './UserMessage';
+import type { Receipt } from '../../api/types';
 import { DARK_PLACEHOLDER } from '../../constants/textInput';
 import { colors, spacing } from '../../constants/theme';
 import type { ChatContextType } from '../../navigation/chatParams';
@@ -27,6 +28,7 @@ export interface ChatLayoutMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  receipts?: Receipt[];
 }
 
 export type ChatScreenLayoutProps = {
@@ -47,7 +49,12 @@ export type ChatScreenLayoutProps = {
   canSend: boolean;
   onSend: () => void;
   onSuggestedQuestion: (question: string) => void;
-  onOpenFiling: (filingId: string, sectionName: string) => void;
+  onOpenFiling: (
+    filingId: string,
+    sectionName: string,
+    receipts?: Receipt[],
+    nearbyText?: string
+  ) => void;
   inputRef?: React.RefObject<TextInput | null>;
   autoFocus?: boolean;
   suggestedQuestions?: string[];
@@ -236,7 +243,9 @@ export function ChatScreenLayout({
                   key={message.id}
                   content={content}
                   isStreaming={isStreaming}
-                  onCitationPress={onOpenFiling}
+                  onCitationPress={(id, section, nearby) =>
+                    onOpenFiling(id, section, message.receipts, nearby)
+                  }
                 />
               );
             })}

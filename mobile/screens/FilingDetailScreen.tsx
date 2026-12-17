@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { filings } from '../api/client';
 import type { FilingContent, FilingContentChunk } from '../api/types';
+import { HighlightedText } from '../components/HighlightedText';
 import { MyNotesSection } from '../components/MyNotesSection';
 import { InvestmentDisclaimer } from '../components/InvestmentDisclaimer';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -25,6 +26,7 @@ import type {
 } from '../navigation/types';
 import { formatFilingSubtext } from '../utils/filingActivity';
 import { hapticMedium } from '../utils/haptics';
+import { chunkHighlightRange, type ChunkHighlightRange } from '../utils/chunkHighlightRange';
 
 type Props =
   | NativeStackScreenProps<HomeStackParamList, 'FilingDetail'>
@@ -34,6 +36,22 @@ type Props =
 
 function normalizeSection(value: string): string {
   return value.toLowerCase().replace(/_/g, ' ').trim();
+}
+
+function sentenceRangeForChunk(
+  chunk: FilingContentChunk,
+  sentenceCharStart?: number,
+  sentenceCharEnd?: number
+): ChunkHighlightRange | null {
+  if (typeof sentenceCharStart !== 'number' || typeof sentenceCharEnd !== 'number') return null;
+  if (typeof chunk.char_start !== 'number') return null;
+  return chunkHighlightRange({
+    textLength: chunk.text.length,
+    chunkCharStart: chunk.char_start,
+    chunkCharEnd: chunk.char_end,
+    sentenceCharStart,
+    sentenceCharEnd,
+  });
 }
 
 function sectionMatches(chunk: FilingContentChunk, highlight?: string | null): boolean {
@@ -48,7 +66,7 @@ function sectionMatches(chunk: FilingContentChunk, highlight?: string | null): b
 export function FilingDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { requireTrial } = useTrial();
-  const { filingId, highlight: highlightText } = route.params;
+  const { filingId, highlight: highlightText, sentenceCharStart, sentenceCharEnd } = route.params;
   const routeTicker = route.params.ticker;
 
   const [filing, setFiling] = useState<FilingContent | null>(null);
@@ -83,20 +101,31 @@ export function FilingDetailScreen({ route, navigation }: Props) {
 
   const highlightSection = filing?.highlight_section ?? highlightText ?? null;
 
+  const chunks = useMemo((): FilingContentChunk[] => {
+    if (!filing) return [];
+    if (filing.chunks?.length) return filing.chunks;
+    if (filing.filing_text) {
+      return [{ text: filing.filing_text, section: 'Document', index: 0 }];
+    }
+    return [];
+  }, [filing]);
+
   const highlightedIndex = useMemo(() => {
-    if (!filing?.chunks?.length) return -1;
+    if (!chunks.length) return -1;
+    const sentenceIdx = chunks.findIndex(
+      (chunk) => sentenceRangeForChunk(chunk, sentenceCharStart, sentenceCharEnd) != null
+    );
+    if (sentenceIdx >= 0) return sentenceIdx;
     if (highlightSection) {
-      const idx = filing.chunks.findIndex((c) =>
-        sectionMatches(c, highlightSection)
-      );
+      const idx = chunks.findIndex((c) => sectionMatches(c, highlightSection));
       if (idx >= 0) return idx;
     }
     if (highlightText) {
-      const idx = filing.chunks.findIndex((c) => sectionMatches(c, highlightText));
+      const idx = chunks.findIndex((c) => sectionMatches(c, highlightText));
       if (idx >= 0) return idx;
     }
     return -1;
-  }, [filing, highlightSection, highlightText]);
+  }, [chunks, sentenceCharStart, sentenceCharEnd, highlightSection, highlightText]);
 
   useEffect(() => {
     if (highlightedIndex < 0 || loading) return;
@@ -142,12 +171,6 @@ export function FilingDetailScreen({ route, navigation }: Props) {
     );
   }
 
-  const chunks = filing.chunks?.length
-    ? filing.chunks
-    : filing.filing_text
-      ? [{ text: filing.filing_text, section: 'Document', index: 0 }]
-      : [];
-
   return (
     <View style={styles.flex}>
       <View style={[styles.navBar, { paddingTop: insets.top + spacing.sm }]}>
@@ -192,6 +215,11 @@ export function FilingDetailScreen({ route, navigation }: Props) {
           chunks.map((chunk, index) => {
             const isHighlighted = index === highlightedIndex;
             const sectionLabel = (chunk.section || 'General').replace(/_/g, ' ');
+            const sentenceRange = sentenceRangeForChunk(
+              chunk,
+              sentenceCharStart,
+              sentenceCharEnd
+            );
             return (
               <View
                 key={`${chunk.index}-${index}`}
@@ -204,7 +232,16 @@ export function FilingDetailScreen({ route, navigation }: Props) {
                 ]}
               >
                 <Text style={styles.chunkSection}>{sectionLabel}</Text>
-                <Text style={styles.chunkBody}>{chunk.text}</Text>
+                {sentenceRange ? (
+                  <HighlightedText
+                    text={chunk.text}
+                    highlightStart={sentenceRange.start}
+                    highlightEnd={sentenceRange.end}
+                    style={styles.chunkBody}
+                  />
+                ) : (
+                  <Text style={styles.chunkBody}>{chunk.text}</Text>
+                )}
               </View>
             );
           })

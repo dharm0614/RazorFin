@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models import Chunk, Transcript
+from backend.app.rag.highlight_span import display_chunk_span
 
 
 async def transcript_content_payload(
@@ -28,17 +29,22 @@ async def transcript_content_payload(
     section_list: list[dict] = []
     if chunks:
         for i, c in enumerate(chunks):
-            text = (c.raw_text or "").strip()
+            text, char_start, char_end = display_chunk_span(
+                c.raw_text, c.char_start, c.char_end
+            )
             if not text:
                 continue
-            section_list.append(
-                {
-                    "text": text,
-                    "section": c.section_name or "prepared_remarks",
-                    "index": c.chunk_index if c.chunk_index is not None else i,
-                    "speaker_name": c.speaker_name,
-                }
-            )
+            item = {
+                "text": text,
+                "section": c.section_name or "prepared_remarks",
+                "index": c.chunk_index if c.chunk_index is not None else i,
+                "speaker_name": c.speaker_name,
+            }
+            if char_start is not None:
+                item["char_start"] = char_start
+                if char_end is not None:
+                    item["char_end"] = char_end
+            section_list.append(item)
     else:
         if (transcript.prepared_remarks or "").strip():
             section_list.append(

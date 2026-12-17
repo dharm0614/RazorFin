@@ -17,7 +17,7 @@ import type {
 } from '../navigation/types';
 import { hapticMedium } from '../utils/haptics';
 import { createWordStreamReveal } from '../utils/streamingText';
-import { openCitationSource } from '../utils/openCitation';
+import { openCitationSource, sentenceOffsetsForCitation } from '../utils/openCitation';
 import { stripChatDisclaimer } from '../utils/stripChatDisclaimer';
 
 type Props =
@@ -131,7 +131,8 @@ export function ChatScreen({ route, navigation }: Props) {
   }, [routeSessionId]);
 
   const openFiling = useCallback(
-    (sourceId: string, sectionName: string) => {
+    (sourceId: string, sectionName: string, receipts?: Receipt[], nearbyText?: string) => {
+      const offsets = sentenceOffsetsForCitation(receipts, sourceId, sectionName, nearbyText);
       void openCitationSource({
         sourceId,
         sectionName,
@@ -143,6 +144,8 @@ export function ChatScreen({ route, navigation }: Props) {
           navigate: (screen: string, params: object) => void;
           getState: () => { routeNames: string[] };
         },
+        sentenceCharStart: offsets?.sentenceCharStart,
+        sentenceCharEnd: offsets?.sentenceCharEnd,
       });
     },
     [navigation, ticker]
