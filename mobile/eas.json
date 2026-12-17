@@ -24,7 +24,6 @@
   "submit": {
     "production": {
       "ios": {
-        "appleId": "REMOVED_EMAIL",
         "ascAppId": "6775607544",
         "appleTeamId": "QU4NC9939R"
       }

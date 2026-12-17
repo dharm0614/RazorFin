@@ -1,10 +1,14 @@
-/** Must match backend BYPASS_EMAILS / APPLE_REVIEWER_EMAIL. */
+/** Must match backend APPLE_REVIEWER_EMAIL plus REVIEWER_EMAILS. */
 export const APPLE_REVIEWER_EMAIL = 'apple-review@razorfin.app';
 
-export const BYPASS_EMAILS = [
-  APPLE_REVIEWER_EMAIL,
-  'REMOVED_EMAIL',
-] as const;
+/** Comma-separated. Inlined by Expo from EXPO_PUBLIC_REVIEWER_EMAILS at bundle time. */
+function extraReviewerEmails(): string[] {
+  const raw = process.env.EXPO_PUBLIC_REVIEWER_EMAILS ?? '';
+  return raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0);
+}
 
 export const EMAIL_VERIFIED_DEEP_LINK = 'razorfin://email-verified';
 export const RESET_PASSWORD_DEEP_LINK_PREFIX = 'razorfin://reset-password';
@@ -17,7 +21,9 @@ function normalizedEmail(email: string | null | undefined): string {
 /** Verified Platinum, no paywall — founder + App Store review accounts. */
 export function isBypassAccountEmail(email: string | null | undefined): boolean {
   const normalized = normalizedEmail(email);
-  return (BYPASS_EMAILS as readonly string[]).includes(normalized);
+  if (!normalized) return false;
+  if (normalized === normalizedEmail(APPLE_REVIEWER_EMAIL)) return true;
+  return extraReviewerEmails().includes(normalized);
 }
 
 export function isBypassVerificationEmail(email: string | null | undefined): boolean {

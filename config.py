@@ -113,6 +113,9 @@ class Settings(BaseSettings):
     )
     bigquery_credentials: str | None = Field(default=None, alias="BIGQUERY_CREDENTIALS")
 
+    # Comma-separated extra bypass emails. The Apple reviewer address stays in code.
+    reviewer_emails: str | None = Field(default=None, alias="REVIEWER_EMAILS")
+
     @property
     def plaid_secret(self) -> str | None:
         """Sandbox or production Plaid secret based on PLAID_ENV."""

@@ -159,7 +159,7 @@ This repo does not contain a measured result. No script output, log, or eval fil
 - The chat system prompt in `backend/app/rag/system_prompt.py` tells the model to answer from its own knowledge when filing excerpts are missing. Citation chips only appear when the model emits a citation token.
 - `POST /debug/push-test` in `backend/app/api/debug_routes.py` is mounted in the API and does not check the caller.
 - CORS in `backend/app/main.py` allows every origin.
-- `backend/app/reviewer.py` skips email verification and the paywall for a fixed set of addresses.
+- `backend/app/reviewer.py` skips email verification and the paywall for apple-review@razorfin.app and for any addresses in `REVIEWER_EMAILS`. The app reads the same extra list from `EXPO_PUBLIC_REVIEWER_EMAILS` at bundle time.
 - Plaid defaults to sandbox in `config.py`.
 - Two Railway config files disagree on the builder, as noted above.
 - I would point local dev at a local API, drop or authenticate the debug route, and add tests that do not write to production. I would also check in the output of an eval script before quoting a citation rate or a corpus size.

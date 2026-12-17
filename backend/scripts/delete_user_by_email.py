@@ -55,14 +55,21 @@ async def delete_user_by_email(email: str) -> None:
 
 
 def main() -> None:
+    from config import get_settings
+
+    raw = get_settings().reviewer_emails or ""
+    configured = [part.strip() for part in raw.split(",") if part.strip()]
+    default = configured[0] if len(configured) == 1 else None
     parser = argparse.ArgumentParser(description="Delete one user by email")
     parser.add_argument(
         "email",
         nargs="?",
-        default="REMOVED_EMAIL",
-        help="User email to delete (default: founder test account)",
+        default=default,
+        help="User email to delete (default: the single address in REVIEWER_EMAILS)",
     )
     args = parser.parse_args()
+    if not args.email:
+        parser.error("Pass an email, or set REVIEWER_EMAILS to exactly one address.")
     asyncio.run(delete_user_by_email(args.email))
 
 

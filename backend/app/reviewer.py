@@ -4,15 +4,18 @@ from __future__ import annotations
 
 APPLE_REVIEWER_EMAIL = "apple-review@razorfin.app"
 
-BYPASS_EMAILS: frozenset[str] = frozenset(
-    {
-        APPLE_REVIEWER_EMAIL,
-        "REMOVED_EMAIL",  # founder test account
-    }
-)
 
-# Backwards-compatible alias used by email verification bypass.
-BYPASS_VERIFICATION_EMAILS = BYPASS_EMAILS
+def _extra_reviewer_emails() -> frozenset[str]:
+    """Emails from REVIEWER_EMAILS. Read at call time so .env is loaded first."""
+    from config import get_settings
+
+    raw = get_settings().reviewer_emails or ""
+    return frozenset(part.strip().lower() for part in raw.split(",") if part.strip())
+
+
+def _bypass_emails() -> frozenset[str]:
+    return frozenset({_normalized_email(APPLE_REVIEWER_EMAIL)}) | _extra_reviewer_emails()
+
 
 APP_DEEP_LINK_EMAIL_VERIFIED = "razorfin://email-verified"
 APP_DEEP_LINK_RESET_PASSWORD = "razorfin://reset-password"
@@ -25,7 +28,7 @@ def _normalized_email(email: str | None) -> str:
 
 def is_bypass_account(email: str | None) -> bool:
     """Verified Platinum with no paywall — apple-review and founder test emails."""
-    return _normalized_email(email) in BYPASS_EMAILS
+    return _normalized_email(email) in _bypass_emails()
 
 
 def is_bypass_verification_email(email: str | None) -> bool:
