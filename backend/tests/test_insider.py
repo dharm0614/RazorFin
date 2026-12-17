@@ -1,7 +1,7 @@
 """
 Insider (Form 4) integration tests.
 
-Run: python -m backend.workers.insider.test_insider
+Run: python -m backend.tests.test_insider
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 from dotenv import load_dotenv
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(_PROJECT_ROOT / ".env")
 
 logger = logging.getLogger(__name__)

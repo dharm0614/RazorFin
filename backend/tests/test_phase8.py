@@ -6,7 +6,7 @@ Start the API first (separate terminal):
   uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
 
 Then run tests:
-  python -m backend.app.api.test_phase8
+  python -m backend.tests.test_phase8
 """
 
 from __future__ import annotations

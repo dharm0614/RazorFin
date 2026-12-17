@@ -1,7 +1,7 @@
 """
 Transcript pipeline integration tests.
 
-Run: python -m backend.workers.transcripts.test_transcripts
+Run: python -m backend.tests.test_transcripts
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from uuid import UUID
 
 from dotenv import load_dotenv
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(_PROJECT_ROOT / ".env")
 
 logger = logging.getLogger(__name__)

@@ -2,7 +2,7 @@
 Phase 7 integration tests: auth, credits, Plaid, Stripe subscriptions.
 
 Run from project root:
-  python -m backend.app.api.test_phase7
+  python -m backend.tests.test_phase7
 """
 
 from __future__ import annotations
