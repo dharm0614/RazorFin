@@ -1,7 +1,10 @@
 .env
+.env.*
+!.env.example
 secrets/
 logs/
 venv/
+.venv/
 __pycache__/
 *.py[cod]
 .Python
@@ -9,3 +12,16 @@ __pycache__/
 .eggs/
 dist/
 build/
+node_modules/
+.DS_Store
+.idea/
+.vscode/
+*.pem
+*.p8
+*.key
+*.log
+.python-version
+coverage/
+htmlcov/
+.pytest_cache/
+.mypy_cache/
