@@ -4,19 +4,6 @@ Mobile app and API that follow public-company filings, portfolios, and earnings 
 
 A subscriber links a brokerage or builds a watchlist, and the API stores holdings in PostgreSQL. A poller reads SEC EDGAR, turns new 10-K, 10-Q, and 8-K filings into chunks and embeddings, and can send a push when the filing text changes. The app also has cited chat over those chunks, company comparison, an investment thesis page, health scores, insider Form 4 activity, and Gold or Platinum subscriptions.
 
-## Demo
-
-Capture these from a signed-in build and commit them at the paths below. The repo does not include the images yet.
-
-| File | What to capture |
-| --- | --- |
-| `docs/screenshots/01-home.png` | Home screen with holdings or the empty state |
-| `docs/screenshots/02-company-profile.png` | Company profile with the health score and filing activity |
-| `docs/screenshots/03-chat.png` | Chat answer with a citation chip |
-| `docs/screenshots/04-filing-detail.png` | Filing detail opened from a citation or alert |
-| `docs/screenshots/05-compare.png` | Compare screen with two companies |
-| `docs/screenshots/06-watchlist.png` | Watchlist tab |
-
 ## Key features
 
 - Account registration, email verification, and password reset. `backend/app/api/auth_routes.py`, `backend/app/email_service.py`, `backend/app/password_reset_pages.py`. Mobile screens live under `mobile/screens/`.
