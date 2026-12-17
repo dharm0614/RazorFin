@@ -1,6 +1,6 @@
 /**
- * Metro stub for expo-in-app-purchases — prevents native module load in Expo Go.
- * Our app code uses services/iap.mock.ts via services/iap.ts instead.
+ * Metro stub for expo-in-app-purchases. Prevents the native module from loading in Expo Go.
+ * mobile/metro.config.js redirects the expo-in-app-purchases import in services/iap.ts to this file.
  */
 
 const IAPResponseCode = {
