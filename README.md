@@ -10,10 +10,10 @@ A subscriber links a brokerage or builds a watchlist, and the API stores holding
 - Brokerage holdings through Plaid, plus a manual portfolio. `backend/app/api/plaid_routes.py`, `backend/app/plaid_client.py`, `backend/app/api/portfolio_routes.py`.
 - SEC filing ingest. `backend/workers/polling/live_poller.py` fetches the EDGAR feed and calls `process_filing_record` in `backend/workers/processing/filing_processor.py`, which chunks text, embeds it, and writes vectors to Pinecone.
 - Filing-change alerts and push delivery. `backend/workers/alerts/engine.py`, `backend/workers/alerts/delta.py`, `backend/workers/alerts/materiality.py`, `backend/services/push_notifications.py`.
-- Chat over filings, transcripts, and insider chunks, with citation tokens. `backend/app/api/chat_routes.py`, `backend/app/rag/pipeline.py`, `backend/app/rag/citations.py`, `backend/app/rag/chat_messages.py`.
+- Chat over filing and transcript chunks, with citation tokens. `backend/app/api/chat_routes.py`, `backend/app/rag/pipeline.py`, `backend/app/rag/citations.py`, `backend/app/rag/chat_messages.py`.
 - Side-by-side company comparison and an investment thesis checked against filings. `backend/app/services/company_comparison.py`, `backend/app/api/compare_routes.py`, `backend/app/api/thesis_routes.py`.
 - Company health scores, earnings dates, and earnings briefs. `backend/app/health_scores.py`, `backend/workers/fmp/sync_earnings_dates.py`, `backend/app/api/company_routes.py`.
-- Insider Form 4 ingest. `backend/workers/insider/monitor.py`, `backend/app/api/insider_routes.py`.
+- Insider Form 4 transactions are a structured feed in the `insider_transactions` table. The app reads that table. `pipeline.py` accepts the insider source type, and no insider chunks are indexed. `backend/workers/insider/monitor.py`, `backend/app/api/insider_routes.py`.
 - Watchlist and per-company notes. `backend/app/api/watchlist_routes.py`, `backend/app/api/notes_routes.py`.
 - Gold and Platinum plans through Stripe and Apple in-app purchase, plus query credits and referral codes. `backend/app/api/subscription_routes.py`, `backend/app/credits_service.py`, `backend/app/api/referral_routes.py`, `mobile/services/iap.ts`.
 
